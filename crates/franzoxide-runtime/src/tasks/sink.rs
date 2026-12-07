@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::TaskContext;
+use super::{StartError, TaskContext};
 use crate::kafka::client_config;
 use crate::store::TargetState;
 
@@ -106,7 +106,8 @@ pub(crate) async fn run(
 ) {
     let mut runner = match Runner::start(ctx).await {
         Ok(r) => r,
-        Err((ctx, e)) => {
+        Err(failure) => {
+            let (ctx, e) = *failure;
             ctx.failed(e);
             return;
         }
@@ -119,7 +120,7 @@ pub(crate) async fn run(
 }
 
 impl Runner {
-    async fn start(ctx: TaskContext) -> Result<Self, (TaskContext, String)> {
+    async fn start(ctx: TaskContext) -> Result<Self, StartError> {
         let group = format!("connect-{}", ctx.connector());
         let mut cfg = client_config(&ctx.client("consumer"));
         cfg.set("group.id", &group)
@@ -137,7 +138,7 @@ impl Runner {
                 committable: committable.clone(),
             }) {
                 Ok(c) => c,
-                Err(e) => return Err((ctx, format!("cannot create consumer: {e}"))),
+                Err(e) => return Err(Box::new((ctx, format!("cannot create consumer: {e}")))),
             };
         let subscribed = match (&ctx.config.topics_regex, ctx.config.topics.as_slice()) {
             // librdkafka treats topics starting with `^` as regexes.
@@ -147,19 +148,19 @@ impl Runner {
             }
         };
         if let Err(e) = subscribed {
-            return Err((ctx, format!("cannot subscribe: {e}")));
+            return Err(Box::new((ctx, format!("cannot subscribe: {e}"))));
         }
         let dlq = match &ctx.config.dlq_topic {
             Some(_) => match client_config(&ctx.client("producer")).create::<FutureProducer>() {
                 Ok(p) => Some(p),
-                Err(e) => return Err((ctx, format!("cannot create DLQ producer: {e}"))),
+                Err(e) => return Err(Box::new((ctx, format!("cannot create DLQ producer: {e}")))),
             },
             None => None,
         };
 
         let mut task = match ctx.spec.connector.plugin.sink_task().await {
             Ok(t) => t,
-            Err(e) => return Err((ctx, e.message)),
+            Err(e) => return Err(Box::new((ctx, e.message))),
         };
         let actions = match task
             .start(
@@ -171,7 +172,7 @@ impl Runner {
             .await
         {
             Ok(a) => a,
-            Err(e) => return Err((ctx, e.message)),
+            Err(e) => return Err(Box::new((ctx, e.message))),
         };
         ctx.running();
         let mut runner = Runner {
@@ -189,7 +190,7 @@ impl Runner {
             last_commit: Instant::now(),
         };
         if let Err(e) = runner.apply(actions) {
-            return Err((runner.ctx, e));
+            return Err(Box::new((runner.ctx, e)));
         }
         Ok(runner)
     }

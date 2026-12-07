@@ -1045,7 +1045,6 @@ name = "franzoxide-transforms"
 version = "0.3.0"
 dependencies = [
  "chrono",
- "chrono-tz",
  "franzoxide-config",
  "franzoxide-connect-data",
  "franzoxide-datefmt",

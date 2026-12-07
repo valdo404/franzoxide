@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{RawHeaders, TaskContext, serialize, wait_started};
+use super::{RawHeaders, StartError, TaskContext, serialize, wait_started};
 use crate::kafka::{KafkaLog, client_config};
 use crate::store::{OffsetStore, TargetState, offset_key, offset_value};
 
@@ -81,7 +81,8 @@ pub(crate) async fn run(
 ) {
     let mut runner = match Runner::start(ctx).await {
         Ok(r) => r,
-        Err((ctx, e)) => {
+        Err(failure) => {
+            let (ctx, e) = *failure;
             ctx.failed(e);
             return;
         }
@@ -162,12 +163,12 @@ async fn prepare(ctx: &TaskContext, record: ConnectRecord) -> Result<Option<Outg
 type Batch = Vec<(Option<Outgoing>, Option<(Value, Value)>)>;
 
 impl Runner {
-    async fn start(ctx: TaskContext) -> Result<Self, (TaskContext, String)> {
+    async fn start(ctx: TaskContext) -> Result<Self, StartError> {
         macro_rules! tri {
             ($e:expr, $msg:literal) => {
                 match $e {
                     Ok(v) => v,
-                    Err(e) => return Err((ctx, format!(concat!($msg, ": {}"), e))),
+                    Err(e) => return Err(Box::new((ctx, format!(concat!($msg, ": {}"), e)))),
                 }
             };
         }

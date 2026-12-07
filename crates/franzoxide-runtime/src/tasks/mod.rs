@@ -81,6 +81,9 @@ impl TaskControl for RunningTask {
 }
 
 /// Kafka headers as key and optional bytes.
+/// A task that could not start, with its context to report the failure.
+pub(crate) type StartError = Box<(TaskContext, String)>;
+
 pub(crate) type RawHeaders = Vec<(String, Option<Vec<u8>>)>;
 
 /// Converters of one connector.
