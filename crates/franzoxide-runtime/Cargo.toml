@@ -33,6 +33,7 @@ base64.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 bytes.workspace = true
+murmur2 = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true
