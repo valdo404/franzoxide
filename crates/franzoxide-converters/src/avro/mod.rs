@@ -3,7 +3,6 @@
 //! Registry.
 
 pub mod data;
-pub mod registry;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -14,19 +13,12 @@ use franzoxide_config::ConfigMap;
 use franzoxide_connect_data::{Headers, SchemaRef, Value};
 
 use self::data::Node;
-use self::registry::{SchemaRegistry, registry_from_config};
+/// Kept for compatibility: the registry is shared by all converters.
+pub use crate::registry;
+use crate::registry::{RegisteredSchema, SchemaRegistry, SchemaType, SerdeConfig, frame, unframe};
 use crate::{Converter, ConverterError, Result, SchemaAndValue};
 
-const MAGIC: u8 = 0;
 const CACHE_LIMIT: usize = 1000;
-
-/// Subject naming strategy (`key.subject.name.strategy`/`value.subject.name.strategy`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SubjectStrategy {
-    TopicName,
-    RecordName,
-    TopicRecordName,
-}
 
 struct Encoded {
     schema: SchemaRef,
@@ -49,11 +41,7 @@ struct Writer {
 
 /// Avro converter backed by a Schema Registry.
 pub struct AvroConverter {
-    registry: Arc<dyn SchemaRegistry>,
-    is_key: bool,
-    auto_register: bool,
-    use_latest: bool,
-    strategy: SubjectStrategy,
+    serde: SerdeConfig,
     encoded: Mutex<HashMap<usize, Arc<Encoded>>>,
     writers: Mutex<HashMap<(String, String), Arc<Writer>>>,
     decoded: Mutex<HashMap<i32, Arc<Decoded>>>,
@@ -61,81 +49,21 @@ pub struct AvroConverter {
 
 impl AvroConverter {
     pub fn configure(config: &ConfigMap, is_key: bool) -> Result<Self> {
-        let cfg_err = |e: franzoxide_config::ConfigError| ConverterError::Config(e.to_string());
-        let urls = config.get_list("schema.registry.url");
-        let user_info = match config
-            .get_string_or("basic.auth.credentials.source", "URL")
-            .to_ascii_uppercase()
-            .as_str()
-        {
-            "USER_INFO" => config
-                .get_non_blank("basic.auth.user.info")
-                .or_else(|| config.get_non_blank("schema.registry.basic.auth.user.info"))
-                .map(str::to_owned),
-            _ => None,
-        };
-        let strategy_key = if is_key {
-            "key.subject.name.strategy"
-        } else {
-            "value.subject.name.strategy"
-        };
-        let strategy = match config
-            .get_string_or(strategy_key, "TopicNameStrategy")
-            .rsplit('.')
-            .next()
-            .unwrap_or_default()
-        {
-            "TopicNameStrategy" => SubjectStrategy::TopicName,
-            "RecordNameStrategy" => SubjectStrategy::RecordName,
-            "TopicRecordNameStrategy" => SubjectStrategy::TopicRecordName,
-            other => {
-                return Err(ConverterError::Config(format!(
-                    "unsupported subject name strategy {other}"
-                )));
-            }
-        };
-        Ok(AvroConverter {
-            registry: registry_from_config(&urls, user_info)?,
-            is_key,
-            auto_register: config
-                .get_bool("auto.register.schemas", true)
-                .map_err(cfg_err)?,
-            use_latest: config
-                .get_bool("use.latest.version", false)
-                .map_err(cfg_err)?,
-            strategy,
-            encoded: Mutex::default(),
-            writers: Mutex::default(),
-            decoded: Mutex::default(),
-        })
+        Ok(Self::new(SerdeConfig::parse(config, is_key)?))
     }
 
     /// Converter using an explicit registry (tests, embedding).
     pub fn with_registry(registry: Arc<dyn SchemaRegistry>, is_key: bool) -> Self {
+        Self::new(SerdeConfig::with_registry(registry, is_key))
+    }
+
+    fn new(serde: SerdeConfig) -> Self {
         AvroConverter {
-            registry,
-            is_key,
-            auto_register: true,
-            use_latest: false,
-            strategy: SubjectStrategy::TopicName,
+            serde,
             encoded: Mutex::default(),
             writers: Mutex::default(),
             decoded: Mutex::default(),
         }
-    }
-
-    fn subject(&self, topic: &str, schema: &SchemaRef) -> Result<String> {
-        let suffix = if self.is_key { "key" } else { "value" };
-        let record_name = || {
-            schema.name.clone().ok_or_else(|| {
-                ConverterError::Config("record name strategies require a named schema".into())
-            })
-        };
-        Ok(match self.strategy {
-            SubjectStrategy::TopicName => format!("{topic}-{suffix}"),
-            SubjectStrategy::RecordName => record_name()?,
-            SubjectStrategy::TopicRecordName => format!("{topic}-{}", record_name()?),
-        })
     }
 
     fn encoded_schema(&self, schema: &SchemaRef) -> Result<Arc<Encoded>> {
@@ -165,27 +93,26 @@ impl AvroConverter {
         if let Some(w) = self.writers.lock().expect("avro cache").get(&key) {
             return Ok(w.clone());
         }
-        let w = if self.use_latest {
-            let (id, json) = self.registry.latest(subject).await?;
-            let (node, schema) = data::avro_to_connect(&json)?;
-            Writer {
-                id,
-                node,
-                avro: parse_avro(&json)?,
-                schema,
+        let (id, latest) = self
+            .serde
+            .writer_id(subject, &RegisteredSchema::avro(enc.json.clone()))
+            .await?;
+        let w = match latest {
+            Some(latest) => {
+                let (node, schema) = data::avro_to_connect(&latest.schema)?;
+                Writer {
+                    id,
+                    node,
+                    avro: parse_avro(&latest.schema)?,
+                    schema,
+                }
             }
-        } else {
-            let id = if self.auto_register {
-                self.registry.register(subject, &enc.json).await?
-            } else {
-                self.registry.lookup(subject, &enc.json).await?
-            };
-            Writer {
+            None => Writer {
                 id,
                 node: enc.node.clone(),
                 avro: parse_avro(&enc.json)?,
                 schema: enc.schema.clone(),
-            }
+            },
         };
         let w = Arc::new(w);
         let mut cache = self.writers.lock().expect("avro cache");
@@ -200,7 +127,14 @@ impl AvroConverter {
         if let Some(d) = self.decoded.lock().expect("avro cache").get(&id) {
             return Ok(d.clone());
         }
-        let json = self.registry.schema_by_id(id).await?;
+        let registered = self.serde.registry.schema_by_id(id).await?;
+        if registered.schema_type != SchemaType::Avro {
+            return Err(ConverterError::data(format!(
+                "schema {id} is a {:?} schema, not Avro",
+                registered.schema_type
+            )));
+        }
+        let json = registered.schema;
         let (node, schema) = data::avro_to_connect(&json)?;
         let d = Arc::new(Decoded {
             schema,
@@ -236,7 +170,7 @@ impl Converter for AvroConverter {
             ConverterError::data("AvroConverter requires a schema for non-null values")
         })?;
         let enc = self.encoded_schema(schema)?;
-        let subject = self.subject(topic, schema)?;
+        let subject = self.serde.subject(topic, schema.name.as_deref())?;
         let writer = self.writer(&subject, &enc).await?;
         let avro_value = data::encode(&writer.schema, value, &writer.node)?;
         let body = apache_avro::writer::datum::GenericDatumWriter::builder(&writer.avro)
@@ -247,11 +181,7 @@ impl Converter for AvroConverter {
                     "Failed to serialize Avro data from topic {topic}: {e}"
                 ))
             })?;
-        let mut out = Vec::with_capacity(5 + body.len());
-        out.push(MAGIC);
-        out.extend_from_slice(&writer.id.to_be_bytes());
-        out.extend_from_slice(&body);
-        Ok(Some(out))
+        Ok(Some(frame(writer.id, &[], &body)))
     }
 
     async fn to_connect_data(
@@ -263,14 +193,8 @@ impl Converter for AvroConverter {
         let Some(bytes) = data else {
             return Ok(SchemaAndValue::null());
         };
-        if bytes.len() < 5 || bytes[0] != MAGIC {
-            return Err(ConverterError::data(format!(
-                "Failed to deserialize data for topic {topic} to Avro: Unknown magic byte!"
-            )));
-        }
-        let id = i32::from_be_bytes(bytes[1..5].try_into().expect("4 bytes"));
+        let (id, mut reader) = unframe(topic, "Avro", bytes)?;
         let d = self.decoded(id).await?;
-        let mut reader = &bytes[5..];
         let v = apache_avro::reader::datum::GenericDatumReader::builder(&d.avro)
             .build()
             .and_then(|r| r.read_value(&mut reader))
@@ -346,7 +270,7 @@ mod tests {
         assert_eq!(bytes[0], 0);
         assert_eq!(i32::from_be_bytes(bytes[1..5].try_into().unwrap()), 1);
         let (_, registered) = registry.latest("orders-value").await.unwrap();
-        assert!(registered.contains("\"connect.type\":\"int16\""));
+        assert!(registered.schema.contains("\"connect.type\":\"int16\""));
 
         let fresh = AvroConverter::with_registry(registry, false);
         let back = fresh
@@ -379,7 +303,10 @@ mod tests {
         let avro_json = r#"{"type":"record","name":"Ev","namespace":"x","fields":[
             {"name":"kind","type":{"type":"enum","name":"Kind","symbols":["A","B"]}},
             {"name":"u","type":["null","int","string"]}]}"#;
-        let id = registry.register("ev-value", avro_json).await.unwrap();
+        let id = registry
+            .register("ev-value", &RegisteredSchema::avro(avro_json))
+            .await
+            .unwrap();
         let avro = AvroSchema::parse_str(avro_json).unwrap();
         let datum = apache_avro::writer::datum::GenericDatumWriter::builder(&avro)
             .build()

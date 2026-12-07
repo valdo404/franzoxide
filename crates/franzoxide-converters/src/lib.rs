@@ -7,6 +7,9 @@
 pub mod avro;
 mod header;
 mod json;
+pub mod jsonschema;
+pub mod protobuf;
+pub mod registry;
 mod simple;
 
 use std::sync::Arc;
@@ -18,6 +21,8 @@ use thiserror::Error;
 
 pub use header::SimpleHeaderConverter;
 pub use json::JsonConverter;
+pub use jsonschema::JsonSchemaConverter;
+pub use protobuf::ProtobufConverter;
 pub use simple::{ByteArrayConverter, NumberConverter, NumberKind, StringConverter};
 
 /// Conversion failure (`DataException` / `SerializationException`).
@@ -142,6 +147,14 @@ pub const CONVERTER_CLASSES: &[(&str, &str)] = &[
         "BooleanConverter",
     ),
     ("io.confluent.connect.avro.AvroConverter", "AvroConverter"),
+    (
+        "io.confluent.connect.json.JsonSchemaConverter",
+        "JsonSchemaConverter",
+    ),
+    (
+        "io.confluent.connect.protobuf.ProtobufConverter",
+        "ProtobufConverter",
+    ),
 ];
 
 fn canonical(class: &str) -> Option<&'static str> {
@@ -197,6 +210,12 @@ pub fn create_converter(
         }
         "io.confluent.connect.avro.AvroConverter" => {
             Arc::new(avro::AvroConverter::configure(config, is_key)?)
+        }
+        "io.confluent.connect.json.JsonSchemaConverter" => {
+            Arc::new(jsonschema::JsonSchemaConverter::configure(config, is_key)?)
+        }
+        "io.confluent.connect.protobuf.ProtobufConverter" => {
+            Arc::new(protobuf::ProtobufConverter::configure(config, is_key)?)
         }
         _ => unreachable!("canonical() only returns known classes"),
     })
