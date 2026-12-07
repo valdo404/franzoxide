@@ -72,6 +72,6 @@ retrievers other than the record schema, and `allowSchemaUnionization`.
 | Version | Content |
 |---|---|
 | 0.3.0 | Distributed runtime, REST and gRPC admin APIs, Confluent converters, SMTs, S3 sink, Docker images |
-| 0.4.0 (released) | BigQuery sink (native, and over Iceberg through a REST catalog); Iceberg sink with the AWS Glue catalog |
+| 0.4.0 | BigQuery sink (native, and over Iceberg through a REST catalog); Iceberg sink with the AWS Glue catalog |
 | 0.5.0 | NATS JetStream connectors over the gRPC plugin protocol |
 | later | JVM host (JNI) to run Kafka Connect JARs, cooperative rebalancing |
