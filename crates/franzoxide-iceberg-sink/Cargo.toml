@@ -1,0 +1,33 @@
+[package]
+name = "franzoxide-iceberg-sink"
+description = "Apache Iceberg sink connector (AWS Glue and REST catalogs), compatible with the Iceberg Kafka Connect sink configuration"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[dependencies]
+franzoxide-arrow.workspace = true
+iceberg.workspace = true
+iceberg-catalog-glue.workspace = true
+iceberg-catalog-rest.workspace = true
+iceberg-storage-opendal.workspace = true
+franzoxide-config.workspace = true
+franzoxide-plugin-sdk.workspace = true
+franzoxide-connect-data.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
+async-trait.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+futures.workspace = true
+iceberg.workspace = true
+arrow-array.workspace = true

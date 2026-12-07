@@ -14,7 +14,9 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
   serialization), or out of process over gRPC (any language).
 - **Built-in connectors**: FileStream source/sink and an S3 sink compatible
   with the Confluent S3 sink configuration (JSON, Avro, Parquet, ByteArray;
-  Default, Field and time based partitioners).
+  Default, Field and time based partitioners), and an Iceberg sink
+  compatible with the Apache Iceberg sink configuration (REST and AWS Glue
+  catalogs, auto-creation, partitioning, schema evolution, exactly once).
 - **Distributed**: workers form a group through the Kafka group protocol;
   source tasks can run exactly once (transactions, KIP-618 style).
 
@@ -152,10 +154,12 @@ written to SeaweedFS by nine S3 sink connectors spread over both workers.
 | [`franzoxide-converters`](crates/franzoxide-converters) | Converters and Schema Registry client |
 | [`franzoxide-transforms`](crates/franzoxide-transforms) | SMTs and predicates |
 | [`franzoxide-datefmt`](crates/franzoxide-datefmt) | Java / Joda date patterns on chrono |
+| [`franzoxide-arrow`](crates/franzoxide-arrow) | Connect data to Arrow record batches |
 | [`franzoxide-plugin-sdk`](crates/franzoxide-plugin-sdk) | Connector API, native and gRPC hosting |
 | [`franzoxide-proto`](crates/franzoxide-proto) | Plugin and admin protocols |
 | [`franzoxide-file-connectors`](crates/franzoxide-file-connectors) | FileStream source and sink |
 | [`franzoxide-s3-sink`](crates/franzoxide-s3-sink) | S3 sink |
+| [`franzoxide-iceberg-sink`](crates/franzoxide-iceberg-sink) | Iceberg sink (REST, Glue) |
 
 See [GAP.md](GAP.md) for the differences with Kafka Connect.
 

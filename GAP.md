@@ -45,6 +45,18 @@ Daily partitioners. Not supported: the `Hive` integration, server side
 encryption settings, `s3.part.size` (objects are written in one request), the
 `ORC` format and keys or headers written next to the values.
 
+## Iceberg sink
+
+Compatible with the configuration of the Apache Iceberg sink for routing
+(static, regex, dynamic), auto-creation, partition specs and schema
+evolution (new columns, nested included). Differences: there is no commit
+coordinator and no control topic; each task commits its own data files with
+the Kafka offsets in the snapshot summary (`franzoxide.kafka.offsets.<connector>`),
+so a table gets one snapshot per task and commit interval. Not supported:
+upserts and CDC (`iceberg.tables.upsert-mode-enabled`, `cdc-field`,
+equality deletes), type promotion (`int` to `long`...), Hive, Nessie and
+JDBC catalogs, `iceberg.tables.default-id-columns` and branches.
+
 ## Roadmap
 
 | Version | Content |

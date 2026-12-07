@@ -21,6 +21,7 @@ franzoxide-transforms.workspace = true
 franzoxide-plugin-sdk.workspace = true
 franzoxide-file-connectors.workspace = true
 franzoxide-s3-sink.workspace = true
+franzoxide-iceberg-sink.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
