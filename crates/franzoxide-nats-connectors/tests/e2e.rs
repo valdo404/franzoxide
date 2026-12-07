@@ -3,7 +3,8 @@
 //! Lines produced to Kafka go through the JetStream sink to a stream, and
 //! the JetStream source writes the stream back to another Kafka topic.
 //!
-//! `scripts/e2e.sh` starts the stack and runs it; against a running stack:
+//! `scripts/e2e.sh` starts the stack with `docker-compose.nats.yml` and runs
+//! it; against a running stack (with `COMPOSE_FILE` naming both files):
 //! `FRANZOXIDE_E2E=1 cargo test -p franzoxide-nats-connectors --test e2e`.
 
 use std::path::PathBuf;

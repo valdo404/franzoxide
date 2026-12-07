@@ -32,9 +32,7 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
 
 [`docker-compose.yml`](docker-compose.yml) starts Kafka (KRaft), the
 Confluent Schema Registry, SeaweedFS (S3), an Iceberg REST catalog, a
-BigQuery emulator, a NATS server with JetStream and two franzoxide workers
-forming one Connect cluster (they load the NATS connectors from the
-`franzoxide-nats` gRPC plugin):
+BigQuery emulator and two franzoxide workers forming one Connect cluster:
 
 ```bash
 docker compose up -d --build --wait
@@ -50,7 +48,7 @@ curl -s localhost:8083/connector-plugins | jq
 | SeaweedFS S3 (key/secret `franzoxide`) | `http://localhost:8333` | `http://seaweedfs:8333`, bucket `franzoxide` |
 | Iceberg REST catalog | `http://localhost:8181` | `http://iceberg-rest:8181`, warehouse `s3://franzoxide/warehouse` |
 | BigQuery emulator (project `franzoxide`, dataset `e2e`) | `http://localhost:9050` | `http://bigquery:9050/bigquery/v2` |
-| NATS (JetStream, monitoring on `:8222`) | `nats://localhost:4222` | `nats://nats:4222` |
+| NATS (JetStream, monitoring on `:8222`), with `docker-compose.nats.yml` | `nats://localhost:4222` | `nats://nats:4222` |
 | franzoxide REST | `http://localhost:8083`, `:8084` | `http://franzoxide-1:8083`, `franzoxide-2:8083` |
 
 ### S3
@@ -161,9 +159,18 @@ set `keyfile` to a service account key (or `"keySource":
 
 ### NATS JetStream
 
-The workers start the `franzoxide-nats` plugin
-(`CONNECT_FRANZOXIDE_PLUGINS_GRPC=exec:/usr/local/bin/franzoxide-nats`) and
-list its connectors next to the built-in ones. A stream for the subjects
+[`docker-compose.nats.yml`](docker-compose.nats.yml) adds a NATS server
+with JetStream to the stack, and makes the workers start the
+`franzoxide-nats` plugin
+(`CONNECT_FRANZOXIDE_PLUGINS_GRPC=exec:/usr/local/bin/franzoxide-nats`),
+whose connectors are listed next to the built-in ones:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.nats.yml up -d --build --wait
+# or: export COMPOSE_FILE=docker-compose.yml:docker-compose.nats.yml
+```
+
+A stream for the subjects
 `orders.>` (with the [`nats` CLI](https://github.com/nats-io/natscli)), a
 sink from the `orders` topic, and a source back to Kafka:
 

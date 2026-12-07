@@ -8,7 +8,7 @@
 - Both ship as `franzoxide-nats`, an out of process gRPC plugin, and are tested on the native and gRPC transports.
 
 ### Docker
-- The image ships `/usr/local/bin/franzoxide-nats`; the compose stack adds NATS 2.12 with JetStream and the workers load the plugin. The end to end tests cover a Kafka → JetStream → Kafka round trip.
+- The image ships `/usr/local/bin/franzoxide-nats`; `docker-compose.nats.yml` adds NATS 2.12 with JetStream to the compose stack and makes the workers load the plugin. The end to end tests cover a Kafka → JetStream → Kafka round trip.
 
 ### Build
 - Minimum Rust version 1.95.

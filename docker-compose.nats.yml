@@ -1,0 +1,27 @@
+# NATS JetStream on top of docker-compose.yml: a NATS server, and the
+# workers load the JetStream connectors from the franzoxide-nats gRPC plugin.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.nats.yml up -d --build
+#
+# NATS: nats://localhost:4222, monitoring on http://localhost:8222.
+
+x-nats-worker: &nats-worker
+  depends_on:
+    nats:
+      condition: service_healthy
+  environment:
+    CONNECT_FRANZOXIDE_PLUGINS_GRPC: exec:/usr/local/bin/franzoxide-nats
+
+services:
+  nats:
+    image: nats:2.12-alpine
+    hostname: nats
+    command: -js -m 8222
+    ports: ["4222:4222", "8222:8222"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      retries: 30
+
+  franzoxide-1: *nats-worker
+  franzoxide-2: *nats-worker

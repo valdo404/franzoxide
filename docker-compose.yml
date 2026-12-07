@@ -1,13 +1,13 @@
 # Kafka (KRaft) + Confluent Schema Registry + SeaweedFS (S3) + an Iceberg
-# REST catalog + a BigQuery emulator + NATS JetStream + two franzoxide
-# workers forming one Connect cluster.
+# REST catalog + a BigQuery emulator + two franzoxide workers forming one
+# Connect cluster. docker-compose.nats.yml adds NATS JetStream.
 #
 #   docker compose up -d --build
 #   curl localhost:8083/connector-plugins
 #
 # REST: worker 1 on :8083, worker 2 on :8084. S3: http://localhost:8333.
 # Iceberg REST catalog: http://localhost:8181. BigQuery emulator:
-# http://localhost:9050. NATS: nats://localhost:4222.
+# http://localhost:9050.
 
 x-worker: &worker
   build: .
@@ -17,8 +17,6 @@ x-worker: &worker
       condition: service_healthy
     seaweedfs-init:
       condition: service_completed_successfully
-    nats:
-      condition: service_healthy
   environment: &worker-env
     CONNECT_BOOTSTRAP_SERVERS: kafka:9092
     CONNECT_GROUP_ID: franzoxide
@@ -26,8 +24,6 @@ x-worker: &worker
     AWS_ACCESS_KEY_ID: franzoxide
     AWS_SECRET_ACCESS_KEY: franzoxide
     AWS_REGION: us-east-1
-    # NATS JetStream connectors, served by the gRPC plugin binary.
-    CONNECT_FRANZOXIDE_PLUGINS_GRPC: exec:/usr/local/bin/franzoxide-nats
     RUST_LOG: info
   healthcheck:
     test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/"]
@@ -128,17 +124,6 @@ services:
     hostname: bigquery
     command: --project=franzoxide --dataset=e2e
     ports: ["9050:9050"]
-
-  # NATS with JetStream.
-  nats:
-    image: nats:2.12-alpine
-    hostname: nats
-    command: -js -m 8222
-    ports: ["4222:4222"]
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
-      interval: 2s
-      retries: 30
 
   franzoxide-1:
     <<: *worker

@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # End to end test: starts the compose stack (Kafka, Schema Registry,
-# SeaweedFS, two franzoxide workers), then produces Avro, JSON Schema and
-# Protobuf records and checks the JSON, Avro and Parquet objects written to S3.
+# SeaweedFS, Iceberg REST, BigQuery emulator, two franzoxide workers) with
+# the NATS overlay, then runs the S3, Iceberg, BigQuery and NATS end to end
+# tests.
 #
 #   scripts/e2e.sh            build, run, tear down
 #   KEEP=1 scripts/e2e.sh     leave the stack running
 #   NO_BUILD=1 scripts/e2e.sh use the already built image
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Read by every docker compose call, those of the tests included.
+export COMPOSE_FILE=docker-compose.yml:docker-compose.nats.yml
 
 cleanup() {
     status=$?
