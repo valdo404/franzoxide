@@ -191,7 +191,8 @@ const FORMATS: [(&str, &str, &str); 3] = [
     (
         "parquet",
         "io.confluent.connect.s3.format.parquet.ParquetFormat",
-        ".parquet",
+        // The codec is part of the extension, as with Confluent.
+        ".snappy.parquet",
     ),
 ];
 

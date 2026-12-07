@@ -85,7 +85,14 @@ services:
     depends_on:
       seaweedfs:
         condition: service_healthy
-    entrypoint: ["sh", "-c", "echo 's3.bucket.create -name franzoxide' | weed shell -master=seaweedfs:9333"]
+    # Idempotent: an existing bucket is fine.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        out=$$(echo 's3.bucket.create -name franzoxide' | weed shell -master=seaweedfs:9333 2>&1)
+        echo "$$out"
+        echo "$$out" | grep -Eq 'created bucket|already exists'
 
   franzoxide-1:
     <<: *worker
