@@ -12,14 +12,15 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
   the standard `org.apache.kafka.connect.transforms.*` and predicates.
 - **Connectors as plugins**: built into the binary (native, no
   serialization), or out of process over gRPC (any language).
-- **Built-in connectors**: FileStream source/sink and an S3 sink compatible
-  with the Confluent S3 sink configuration (JSON, Avro, Parquet, ByteArray;
-  Default, Field and time based partitioners), and an Iceberg sink
-  compatible with the Apache Iceberg sink configuration (REST and AWS Glue
-  catalogs, auto-creation, partitioning, schema evolution, exactly once),
-  and a BigQuery sink compatible with the WePay / Confluent configuration.
-  BigQuery can also read the Iceberg tables written through the BigLake
-  catalog (`iceberg.catalog.type=biglake`).
+- **Built-in connectors**, configured like the connectors they replace:
+  - **S3 sink** (Confluent S3 sink): JSON, Avro, Parquet, ByteArray; Default,
+    Field and time based partitioners.
+  - **Iceberg sink** (Apache Iceberg sink): REST, AWS Glue and BigLake
+    catalogs, auto-creation, partitioning, schema evolution, exactly once.
+  - **BigQuery sink** (WePay / Confluent BigQuery sink): streaming inserts,
+    table creation and schema updates. BigQuery can also query the Iceberg
+    tables written through the BigLake catalog.
+  - **FileStream** source and sink.
 - **Distributed**: workers form a group through the Kafka group protocol;
   source tasks can run exactly once (transactions, KIP-618 style).
 
@@ -47,7 +48,7 @@ curl -s localhost:8083/connector-plugins | jq
 | BigQuery emulator (project `franzoxide`, dataset `e2e`) | `http://localhost:9050` | `http://bigquery:9050/bigquery/v2` |
 | franzoxide REST | `http://localhost:8083`, `:8084` | `http://franzoxide-1:8083`, `franzoxide-2:8083` |
 
-### Creating a connector
+### S3
 
 Produce Avro records with the console producer of the Schema Registry image:
 
@@ -89,6 +90,71 @@ Credentials come from the `AWS_*` variables of the workers (or
 `io.confluent.connect.json.JsonSchemaConverter` or
 `io.confluent.connect.protobuf.ProtobufConverter` for the other Confluent
 formats, and `JsonFormat` or `AvroFormat` for other object formats.
+
+### Iceberg
+
+The same topic into an Iceberg table of the REST catalog, created from the
+Avro schema and partitioned by day, with the configuration of the Apache
+Iceberg sink:
+
+```bash
+curl -s -X PUT localhost:8083/connectors/orders-iceberg/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "org.apache.iceberg.connect.IcebergSinkConnector",
+    "topics": "orders",
+    "iceberg.tables": "sales.orders",
+    "iceberg.tables.auto-create-enabled": "true",
+    "iceberg.tables.evolve-schema-enabled": "true",
+    "iceberg.control.commit.interval-ms": "10000",
+    "iceberg.catalog.type": "rest",
+    "iceberg.catalog.uri": "http://iceberg-rest:8181",
+    "iceberg.catalog.s3.endpoint": "http://seaweedfs:8333",
+    "iceberg.catalog.s3.access-key-id": "franzoxide",
+    "iceberg.catalog.s3.secret-access-key": "franzoxide",
+    "iceberg.catalog.s3.region": "us-east-1",
+    "iceberg.catalog.s3.path-style-access": "true",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }'
+
+curl -s localhost:8181/v1/namespaces/sales/tables/orders | jq '.metadata."current-snapshot-id"'
+```
+
+Each commit appends a snapshot carrying the Kafka offsets, so records are
+written once even after a restart. With AWS Glue use
+`"iceberg.catalog.type": "glue"` and an `s3://` warehouse; with Google,
+`"iceberg.catalog.type": "biglake"` and a `gs://` warehouse makes the
+tables queryable from BigQuery. See the
+[Iceberg sink](crates/franzoxide-iceberg-sink) for every setting.
+
+### BigQuery
+
+Rows streamed to the BigQuery emulator of the stack, with the configuration
+of the WePay / Confluent BigQuery sink:
+
+```bash
+curl -s -X PUT localhost:8083/connectors/orders-bigquery/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "com.wepay.kafka.connect.bigquery.BigQuerySinkConnector",
+    "topics": "orders",
+    "project": "franzoxide",
+    "defaultDataset": "e2e",
+    "keySource": "NONE",
+    "franzoxide.bigquery.url": "http://bigquery:9050/bigquery/v2",
+    "autoCreateTables": "true",
+    "timePartitioningType": "NONE",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }'
+
+curl -s localhost:9050/bigquery/v2/projects/franzoxide/datasets/e2e/tables/orders/data | jq .rows
+```
+
+Against Google Cloud, drop `keySource` and `franzoxide.bigquery.url`, and
+set `keyfile` to a service account key (or `"keySource":
+"APPLICATION_DEFAULT"`). See the [BigQuery sink](crates/franzoxide-bigquery-sink).
+
+### Managing connectors
 
 Other usual calls: `GET /connectors?expand=status`, `PUT
 /connectors/<name>/pause|resume|stop`, `POST
