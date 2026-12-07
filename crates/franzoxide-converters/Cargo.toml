@@ -1,0 +1,24 @@
+[package]
+name = "franzoxide-converters"
+description = "Kafka Connect converters (JSON, String, ByteArray, numeric, Avro + Schema Registry) in Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+apache-avro = { version = "0.23", features = ["snappy"] }
+reqwest = { version = "0.13", features = ["json"] }
+
+[dev-dependencies]
+tokio.workspace = true
