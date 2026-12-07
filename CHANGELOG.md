@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+### Connectors
+- Iceberg sink compatible with the Apache Iceberg sink configuration (`org.apache.iceberg.connect.IcebergSinkConnector`): REST, AWS Glue and BigLake catalogs, static, regex and dynamic routing, auto-creation with partition specs, schema evolution. Each task commits its data files with the Kafka offsets in the snapshot summary: exactly once without a coordinator.
+- BigQuery over Iceberg: `iceberg.catalog.type=biglake` writes Iceberg tables to GCS through the BigLake REST catalog with Google credentials (`rest.auth.type=google` for other REST catalogs).
+- BigQuery sink compatible with the WePay / Confluent configuration (`com.wepay.kafka.connect.bigquery.BigQuerySinkConnector`): streaming inserts with insert ids, table creation, partitioning, clustering, schema updates, Kafka key and metadata columns.
+
+### Data
+- `franzoxide-arrow`: Connect data to Arrow, shared by the S3 Parquet format and the Iceberg sink; Arrow and Parquet 58.
+
+### Docker
+- The compose stack adds an Iceberg REST catalog and a BigQuery emulator; end to end tests cover the S3, Iceberg and BigQuery sinks.
+
 ## 0.3.0
 
 First release of the Rust rewrite: a Kafka Connect compatible worker.
