@@ -68,7 +68,7 @@ services:
       retries: 40
 
   seaweedfs:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.56
     hostname: seaweedfs
     command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     ports: ["8333:8333"]
@@ -81,7 +81,7 @@ services:
 
   # Creates the `franzoxide` bucket.
   seaweedfs-init:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.56
     depends_on:
       seaweedfs:
         condition: service_healthy
