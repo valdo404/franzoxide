@@ -1,60 +1,55 @@
-# Franzoxide Gap Analysis
+# Gaps with Kafka Connect
 
-This document identifies the gaps between the current implementation of Franzoxide and the target feature set for S3 sink connectors, focusing on Parquet partitioning and Apache Iceberg integration.
+What Franzoxide does not do (yet) compared with Apache Kafka Connect 3.9,
+and the roadmap.
 
-## Feature Gap Analysis
+## Runtime
 
-| Priority | Feature | Description | Status | Complexity |
-|----------|---------|-------------|--------|------------|
-| 1 | Time-Based Partitioning | Implement TimeBasedPartitioner to create Hive-compatible partitions (year/month/day/hour) | Not Started | Medium |
-| 2 | Parquet File Generation | Support for writing Parquet files with schema information and compression | Partial | High |
-| 3 | S3 Upload Management | Configurable flush strategies and atomic file operations | Partial | Medium |
-| 4 | Schema Registry Integration | Support for AWS Glue Schema Registry for schema evolution | Not Started | High |
-| 5 | Partition Management | Direct management of partitions without relying on external crawlers | Not Started | Medium |
-| 6 | Iceberg Basic Support | Implement basic Apache Iceberg table format support | Not Started | Very High |
-| 7 | Exactly-Once Semantics | Ensure records are written exactly once, even during failures | Not Started | High |
-| 8 | AWS Glue Catalog Integration | Integration with AWS Glue Data Catalog for table management | Not Started | Medium |
-| 9 | Multi-Table Fan-Out | Support routing different records to different tables | Not Started | Medium |
-| 10 | Schema Evolution | Automatic handling of schema changes in streaming data | Not Started | High |
-| 11 | Commit Coordination | Implement commit coordination through Kafka control topics | Not Started | High |
+| Area | Kafka Connect | Franzoxide |
+|---|---|---|
+| Internal topics | configs, offsets, status | Same topics and record formats: in place migration |
+| Rebalancing | Incremental cooperative (default) or eager | Eager only (`connect.protocol=eager`); every change restarts the tasks |
+| Mixed clusters | — | A franzoxide worker cannot join a group of Java workers |
+| Standalone offsets | `offset.storage.file.filename` | Kept in `offset.storage.topic` (default `connect-offsets`) |
+| Exactly once source (KIP-618) | Yes | Yes (`exactly.once.source.support=enabled`); no transaction boundaries defined by the connector |
+| Error handling | `errors.tolerance`, DLQ, `errors.log.*` | Same keys: tolerance, retries, logging, DLQ with context headers |
+| Topic creation by source connectors (KIP-158) | Yes | No |
+| Client settings | `producer.*`, `consumer.*`, `*.override.*` | Same keys, translated to librdkafka (JKS stores are not supported, use PEM) |
+| Connector plugins | JARs from `plugin.path` | Built-in native connectors and gRPC plugins; JARs need the JVM host (planned) |
+| Security | TLS, SASL, REST auth extensions | TLS and SASL PLAIN/SCRAM (`sasl.jaas.config` is translated); no GSSAPI, no REST authentication or HTTPS listener |
+| Metrics | JMX | Logs only |
 
-## Implementation Roadmap
+## REST API
 
-### Phase 1: Basic Parquet Partitioning
-- Implement TimeBasedPartitioner
-- Complete Parquet file generation with compression options
-- Enhance S3 upload management with configurable flush strategies
+Implemented: `/`, `/connectors` (`expand=status|info`), connector config
+(`GET`, `PUT`, `PATCH`), status, `pause`, `resume`, `stop`, `restart`
+(`includeTasks`, `onlyFailed`), tasks, task status and restart,
+`/connector-plugins`, plugin config and `config/validate`.
 
-### Phase 2: Schema Management
-- Add AWS Glue Schema Registry integration
-- Implement schema evolution capabilities
-- Implement direct partition management and registration
+Missing: `/connectors/{name}/offsets` (KIP-875), `/connectors/{name}/topics`
+(KIP-558), `/admin/loggers`, `/health`, `/connectors/{name}/tasks-config`.
 
-### Phase 3: Iceberg Integration
-- Implement basic Apache Iceberg table format support
-- Add AWS Glue Catalog integration
-- Implement commit coordination through Kafka
+## Converters and transforms
 
-### Phase 4: Advanced Features
-- Add multi-table fan-out capabilities
-- Implement exactly-once semantics
+The Apache converters and the transforms listed in
+[franzoxide-transforms](crates/franzoxide-transforms) are implemented, as
+well as the Confluent Avro, JSON Schema and Protobuf converters. The AWS Glue
+Schema Registry is not supported. Custom Java converters and transforms need
+the JVM host (planned).
 
-## Technical Challenges
+## S3 sink
 
-1. **Rust Ecosystem Maturity**: Limited Rust libraries for Iceberg compared to Java
-2. **Memory Management**: Efficient buffering and memory management in Rust
-3. **AWS Integration**: Proper integration with AWS services (S3, Glue) from Rust
-4. **Schema Evolution**: Handling complex schema changes in a type-safe language like Rust
-5. **Performance Optimization**: Ensuring the Rust implementation outperforms the Java version
+Compatible with the Confluent S3 sink configuration for the JSON, Avro,
+Parquet and ByteArray formats and the Default, Field, TimeBased, Hourly and
+Daily partitioners. Not supported: the `Hive` integration, server side
+encryption settings, `s3.part.size` (objects are written in one request), the
+`ORC` format and keys or headers written next to the values.
 
-## Comparison with Java Kafka Connect
+## Roadmap
 
-| Feature | Java Kafka Connect | Rust Connect (Current) | Rust Connect (Target) |
-|---------|-------------------|------------------------|------------------------|
-| Parquet Support | Full | Partial | Full |
-| Partitioning Schemes | Multiple | Basic | Multiple |
-| Iceberg Support | Available via connector | Not available | Full support |
-| Schema Registry | Multiple options | Not implemented | AWS Glue Schema Registry |
-| Performance | Good | Better | Significantly better |
-| Memory Footprint | High | Low | Low |
-| Exactly-Once Semantics | Supported | Not implemented | Supported |
+| Version | Content |
+|---|---|
+| 0.3.0 | Distributed runtime, REST and gRPC admin APIs, Confluent converters, SMTs, S3 sink, Docker images |
+| 0.4.0 | BigQuery sink (native, and over Iceberg through a REST catalog); Iceberg sink with the AWS Glue catalog |
+| 0.5.0 | NATS JetStream connectors over the gRPC plugin protocol |
+| later | JVM host (JNI) to run Kafka Connect JARs, cooperative rebalancing |

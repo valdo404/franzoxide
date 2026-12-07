@@ -1,113 +1,164 @@
 # Franzoxide
 
-A high-performance Kafka Connect clone written in Rust.
+A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
+(Kafka) and "oxide" (rust is iron oxide).
 
-## Project Description
-
-Franzoxide is a high-performance alternative to Kafka Connect, implemented in Rust. It connects Kafka with S3 storage and aims to provide similar functionality with better performance and resource efficiency. The name combines "Franz" (referencing Franz Kafka) with "oxide" (a nod to Rust, as rust is iron oxide).
-
-## Features
-
-- Kafka source connector to read data from Kafka topics
-- S3 sink connector to write data to S3-compatible storage
-- gRPC API for connector management
-- Support for both TCP and Unix socket communication
-- Docker support for easy deployment and testing
-
-## Requirements
-
-- Rust 1.70 or later
-- Docker and Docker Compose (for containerized deployment)
-- Kafka cluster
-- S3-compatible storage (e.g., MinIO, AWS S3)
-
-## Building from Source
-
-```bash
-# Clone the repository
-git clone https://github.com/valdo404/rust-connect.git
-cd rust-connect
-
-# Build the project
-cargo build --release
-```
+- **Drop-in for Kafka Connect**: reads `connect-distributed.properties`, uses
+  the same internal topics and record formats (configs, offsets, status), so a
+  cluster can be migrated in place with its connectors and source offsets.
+- **Same REST API** (subset) on `:8083`: `kcctl`, UIs and Terraform keep working.
+- **Converters and SMTs in Rust**: JSON, String, ByteArray, numeric, and the
+  Confluent Avro, JSON Schema and Protobuf converters with Schema Registry;
+  the standard `org.apache.kafka.connect.transforms.*` and predicates.
+- **Connectors as plugins**: built into the binary (native, no
+  serialization), or out of process over gRPC (any language).
+- **Built-in connectors**: FileStream source/sink and an S3 sink compatible
+  with the Confluent S3 sink configuration (JSON, Avro, Parquet, ByteArray;
+  Default, Field and time based partitioners).
+- **Distributed**: workers form a group through the Kafka group protocol;
+  source tasks can run exactly once (transactions, KIP-618 style).
 
 ## Running with Docker
 
-The easiest way to run Rust Connect is using Docker Compose, which sets up a complete environment including Kafka (in KRaft mode without Zookeeper), Schema Registry, and MinIO (S3-compatible storage).
+### The compose stack
+
+[`docker-compose.yml`](docker-compose.yml) starts Kafka (KRaft), the
+Confluent Schema Registry, SeaweedFS (S3) and two franzoxide workers forming
+one Connect cluster:
 
 ```bash
-# Start the services
-docker-compose up -d
+docker compose up -d --build --wait
 
-# Check the logs
-docker-compose logs -f rust-connect
-
-# Stop the services
-docker-compose down
+curl -s localhost:8083/ | jq             # worker 1 (worker 2 is on :8084)
+curl -s localhost:8083/connector-plugins | jq
 ```
 
-## Running Integration Tests
+| Service | From the host | In the compose network |
+|---|---|---|
+| Kafka | `localhost:9092` | `kafka:9092` |
+| Schema Registry | `http://localhost:8081` | `http://schema-registry:8081` |
+| SeaweedFS S3 (key/secret `franzoxide`) | `http://localhost:8333` | `http://seaweedfs:8333`, bucket `franzoxide` |
+| franzoxide REST | `http://localhost:8083`, `:8084` | `http://franzoxide-1:8083`, `franzoxide-2:8083` |
 
-Integration tests are included to verify the functionality of the Kafka to S3 connector flow:
+### Creating a connector
+
+Produce Avro records with the console producer of the Schema Registry image:
 
 ```bash
-# Run the integration tests
-docker-compose run --rm rust-connect-test
+docker compose exec -T schema-registry kafka-avro-console-producer \
+  --bootstrap-server kafka:9092 --topic orders \
+  --property schema.registry.url=http://schema-registry:8081 \
+  --property value.schema='{"type":"record","name":"Order","fields":[{"name":"id","type":"long"},{"name":"customer","type":"string"}]}' <<'EOF'
+{"id": 1, "customer": "alice"}
+{"id": 2, "customer": "bob"}
+EOF
 ```
 
-## Configuration
+Sink them to S3 as Parquet, with the configuration you would give the
+Confluent S3 sink:
 
-The default configuration is in `config/connect.json`. You can modify this file to change the connector settings:
+```bash
+curl -s -X PUT localhost:8083/connectors/orders-s3/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "io.confluent.connect.s3.S3SinkConnector",
+    "topics": "orders",
+    "tasks.max": "1",
+    "s3.bucket.name": "franzoxide",
+    "s3.region": "us-east-1",
+    "store.url": "http://seaweedfs:8333",
+    "flush.size": "2",
+    "format.class": "io.confluent.connect.s3.format.parquet.ParquetFormat",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }'
 
-```json
-{
-  "tcp_address": "0.0.0.0:50051",
-  "unix_socket_path": "/tmp/rust-connect.sock",
-  "kafka": {
-    "bootstrap_servers": ["kafka:9092"],
-    "group_id": "rust-connect",
-    "properties": {
-      "auto.offset.reset": "earliest",
-      "enable.auto.commit": "false"
-    }
-  },
-  "connectors": [
-    {
-      "name": "s3-sink",
-      "connector_class": "io.rustconnect.S3SinkConnector",
-      "connector_type": "sink",
-      "tasks_max": 2,
-      "topics": ["test-topic"],
-      "config": {
-        "s3.bucket.name": "kafka-connect-bucket",
-        "s3.region": "us-east-1",
-        "s3.endpoint": "http://minio:9000",
-        "s3.access.key": "minioadmin",
-        "s3.secret.key": "minioadmin",
-        "s3.prefix": "data",
-        "format.class": "json",
-        "partitioner.class": "default",
-        "flush.size": "100"
-      }
-    }
-  ]
-}
+curl -s localhost:8083/connectors/orders-s3/status | jq
 ```
 
-## Architecture
+The object lands at
+`s3://franzoxide/topics/orders/partition=0/orders+0+0000000000.snappy.parquet`.
+Credentials come from the `AWS_*` variables of the workers (or
+`aws.access.key.id` / `aws.secret.access.key`). Use
+`io.confluent.connect.json.JsonSchemaConverter` or
+`io.confluent.connect.protobuf.ProtobufConverter` for the other Confluent
+formats, and `JsonFormat` or `AvroFormat` for other object formats.
 
-Rust Connect follows a modular architecture:
+Other usual calls: `GET /connectors?expand=status`, `PUT
+/connectors/<name>/pause|resume|stop`, `POST
+/connectors/<name>/restart?includeTasks=true`, `DELETE /connectors/<name>`.
 
-- **Connector Manager**: Manages the lifecycle of connectors
-- **Source Connectors**: Read data from external systems (e.g., Kafka)
-- **Sink Connectors**: Write data to external systems (e.g., S3)
-- **gRPC API**: Provides a management interface for connectors
+### The image alone
 
-## Contributing
+```bash
+docker run -d --name franzoxide -p 8083:8083 \
+  -e CONNECT_BOOTSTRAP_SERVERS=broker:9092 \
+  -e CONNECT_GROUP_ID=my-connect \
+  -e CONNECT_CONFIG_STORAGE_TOPIC=my-connect-configs \
+  -e CONNECT_OFFSET_STORAGE_TOPIC=my-connect-offsets \
+  -e CONNECT_STATUS_STORAGE_TOPIC=my-connect-status \
+  -e CONNECT_REST_ADVERTISED_HOST_NAME=franzoxide \
+  ghcr.io/valdo404/franzoxide:latest
+```
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+The image runs `franzoxide distributed /etc/franzoxide/worker.properties`
+([defaults](docker/worker.properties)); `CONNECT_*` variables override it with
+the rules of the Confluent images (`CONNECT_` dropped, lower case, `_` → `.`,
+`__` → `_`, `___` → `-`). Mount your own file to replace it:
+
+```bash
+docker run -v $PWD/connect-distributed.properties:/etc/franzoxide/worker.properties ...
+```
+
+Standalone mode takes connector files after the worker file:
+
+```bash
+docker run -v $PWD/conf:/conf ghcr.io/valdo404/franzoxide:latest \
+  standalone /conf/worker.properties /conf/orders-s3.properties
+```
+
+`RUST_LOG` sets the log level (`info`, `franzoxide_runtime=debug`...) and
+`FRANZOXIDE_LOG_FORMAT=json` switches to JSON logs.
+
+## Building
+
+```bash
+cargo build --release -p franzoxide-runtime   # target/release/franzoxide
+docker build -t franzoxide .
+```
+
+Requires a stable Rust toolchain (edition 2024) and `cmake` (librdkafka is
+built from source). Behind a TLS intercepting proxy, pass its CA to the image
+build with `--secret id=ca,src=/path/to/ca.crt`.
+
+## Tests
+
+```bash
+cargo test --workspace     # unit and integration tests
+scripts/e2e.sh             # end to end, on the compose stack
+```
+
+The end to end test produces Avro, JSON Schema and Protobuf records with the
+Confluent console producers and checks the JSON, Avro and Parquet objects
+written to SeaweedFS by nine S3 sink connectors spread over both workers.
+`KEEP=1` leaves the stack running.
+
+## Layout
+
+| Crate | Role |
+|---|---|
+| [`franzoxide-runtime`](crates/franzoxide-runtime) | The `franzoxide` worker: herder, group membership, internal topics, task runners, REST and gRPC admin APIs |
+| [`franzoxide-connect-data`](crates/franzoxide-connect-data) | Connect data model (Schema, Struct, records) |
+| [`franzoxide-config`](crates/franzoxide-config) | Properties, worker and connector configurations, config providers |
+| [`franzoxide-converters`](crates/franzoxide-converters) | Converters and Schema Registry client |
+| [`franzoxide-transforms`](crates/franzoxide-transforms) | SMTs and predicates |
+| [`franzoxide-datefmt`](crates/franzoxide-datefmt) | Java / Joda date patterns on chrono |
+| [`franzoxide-plugin-sdk`](crates/franzoxide-plugin-sdk) | Connector API, native and gRPC hosting |
+| [`franzoxide-proto`](crates/franzoxide-proto) | Plugin and admin protocols |
+| [`franzoxide-file-connectors`](crates/franzoxide-file-connectors) | FileStream source and sink |
+| [`franzoxide-s3-sink`](crates/franzoxide-s3-sink) | S3 sink |
+
+See [GAP.md](GAP.md) for the differences with Kafka Connect.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+MIT, see [LICENSE](LICENSE).
