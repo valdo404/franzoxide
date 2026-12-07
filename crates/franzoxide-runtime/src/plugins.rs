@@ -61,6 +61,10 @@ impl PluginRegistry {
             "file-connectors",
             franzoxide_file_connectors::bundle(),
         )));
+        r.add(Arc::new(NativePlugin::new(
+            "s3-sink",
+            franzoxide_s3_sink::bundle(),
+        )));
         r
     }
 
@@ -131,8 +135,12 @@ mod tests {
             );
         }
         assert!(r.resolve("com.example.Missing").is_none());
+        assert_eq!(
+            r.resolve("S3SinkConnector").map(|c| c.class().to_string()).as_deref(),
+            Some("io.confluent.connect.s3.S3SinkConnector")
+        );
         let list = r.list();
-        assert_eq!(list.len(), 2);
+        assert_eq!(list.len(), 3);
         assert_eq!(list[0].connector_type, "sink");
         assert_eq!(list[0].transport, "native");
     }

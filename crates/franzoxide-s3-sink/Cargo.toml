@@ -1,0 +1,40 @@
+[package]
+name = "franzoxide-s3-sink"
+description = "Native S3 sink connector compatible with the Confluent S3 sink configuration (JSON, Avro, Parquet, ByteArray)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[[bin]]
+name = "franzoxide-s3-sink"
+path = "src/main.rs"
+
+[dependencies]
+franzoxide-plugin-sdk.workspace = true
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+franzoxide-converters.workspace = true
+franzoxide-datefmt.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+bytes.workspace = true
+object_store = { version = "0.14", features = ["aws"] }
+apache-avro = { version = "0.23", features = ["snappy", "zstandard"] }
+arrow-array = "60"
+arrow-buffer = "60"
+arrow-schema = "60"
+parquet = { version = "60", default-features = false, features = ["arrow", "snap", "zstd", "flate2-zlib-rs"] }
+flate2 = "1"
+url = "2"
+
+[dev-dependencies]
+futures.workspace = true
+tokio.workspace = true
+bytes.workspace = true

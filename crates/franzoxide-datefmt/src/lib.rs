@@ -180,7 +180,9 @@ mod tests {
     #[test]
     fn literals_and_quotes() {
         assert_eq!(
-            JavaDateFormat::new("'it''s' yyyy '%'").unwrap().chrono_pattern(),
+            JavaDateFormat::new("'it''s' yyyy '%'")
+                .unwrap()
+                .chrono_pattern(),
             "it's %Y %%"
         );
         assert_eq!(JavaDateFormat::new("''").unwrap().chrono_pattern(), "'");
