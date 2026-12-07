@@ -37,4 +37,5 @@ murmur2 = "0.1"
 kafka-protocol = "0.18"
 
 [dev-dependencies]
+async-trait.workspace = true
 tempfile.workspace = true
