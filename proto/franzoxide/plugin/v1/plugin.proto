@@ -1,0 +1,385 @@
+// Franzoxide plugin protocol, version 1.
+//
+// A plugin hosts one or more Kafka Connect style connectors (source and/or sink).
+// The Franzoxide runtime owns everything Kafka related (consumers, producers,
+// offsets, converters, transforms, group membership) and drives connectors
+// through this protocol. Records cross the boundary as structured Connect data
+// (schema + value), never as raw Kafka bytes.
+//
+// The same messages are used by every non-native transport:
+//   * gRPC: the plugin is a gRPC server (TCP or Unix socket), the runtime a client;
+//   * JNI:  the runtime embeds a JVM and exchanges serialized messages in-process.
+//
+// Streams follow a strict request/response discipline: every request carries a
+// `request_id` and receives exactly one response carrying the same id, in order.
+// Messages with `request_id == 0` sent by the plugin are unsolicited events.
+syntax = "proto3";
+
+package franzoxide.plugin.v1;
+
+option java_multiple_files = true;
+option java_package = "io.franzoxide.plugin.v1";
+
+service ConnectorPlugin {
+  // Lists the connectors this plugin provides.
+  rpc Describe(DescribeRequest) returns (DescribeResponse);
+  // Validates a connector configuration.
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Connector instance lifecycle (start, task configs, stop).
+  rpc Connector(stream ConnectorRequest) returns (stream ConnectorResponse);
+  // Sink task lifecycle.
+  rpc SinkTask(stream SinkTaskRequest) returns (stream SinkTaskResponse);
+  // Source task lifecycle.
+  rpc SourceTask(stream SourceTaskRequest) returns (stream SourceTaskResponse);
+}
+
+// ---------------------------------------------------------------------------
+// Connect data model
+// ---------------------------------------------------------------------------
+
+enum SchemaType {
+  SCHEMA_TYPE_UNSPECIFIED = 0;
+  INT8 = 1;
+  INT16 = 2;
+  INT32 = 3;
+  INT64 = 4;
+  FLOAT32 = 5;
+  FLOAT64 = 6;
+  BOOLEAN = 7;
+  STRING = 8;
+  BYTES = 9;
+  ARRAY = 10;
+  MAP = 11;
+  STRUCT = 12;
+}
+
+// Mirrors org.apache.kafka.connect.data.Schema. Logical types (Decimal, Date,
+// Time, Timestamp) are expressed with their canonical `name` and their base
+// physical type, exactly as Kafka Connect does.
+message Schema {
+  SchemaType type = 1;
+  bool optional = 2;
+  optional Value default_value = 3;
+  optional string name = 4;
+  optional int32 version = 5;
+  optional string doc = 6;
+  map<string, string> parameters = 7;
+  // STRUCT only, in declaration order.
+  repeated Field fields = 8;
+  // MAP only.
+  Schema key_schema = 9;
+  // ARRAY and MAP only.
+  Schema value_schema = 10;
+}
+
+message Field {
+  string name = 1;
+  Schema schema = 2;
+}
+
+// A Connect value. A value with no `kind` set is null.
+message Value {
+  oneof kind {
+    int32 int8 = 1;
+    int32 int16 = 2;
+    int32 int32 = 3;
+    int64 int64 = 4;
+    float float32 = 5;
+    double float64 = 6;
+    bool boolean = 7;
+    string string = 8;
+    bytes bytes = 9;
+    ArrayValue array = 10;
+    MapValue map = 11;
+    StructValue struct = 12;
+  }
+}
+
+message ArrayValue {
+  repeated Value items = 1;
+}
+
+message MapEntry {
+  Value key = 1;
+  Value value = 2;
+}
+
+message MapValue {
+  repeated MapEntry entries = 1;
+}
+
+// Struct field values, positional with respect to the struct schema fields.
+message StructValue {
+  repeated Value fields = 1;
+}
+
+message Header {
+  string key = 1;
+  optional Schema schema = 2;
+  Value value = 3;
+}
+
+enum TimestampType {
+  TIMESTAMP_TYPE_UNSPECIFIED = 0;
+  NO_TIMESTAMP_TYPE = 1;
+  CREATE_TIME = 2;
+  LOG_APPEND_TIME = 3;
+}
+
+// A record as seen by a connector: org.apache.kafka.connect.sink.SinkRecord
+// (kafka_offset and timestamp_type set) or
+// org.apache.kafka.connect.source.SourceRecord (source_partition/offset set).
+message ConnectRecord {
+  string topic = 1;
+  optional int32 kafka_partition = 2;
+  optional Schema key_schema = 3;
+  // Absent means null.
+  optional Value key = 4;
+  optional Schema value_schema = 5;
+  // Absent means null (tombstone).
+  optional Value value = 6;
+  optional int64 timestamp = 7;
+  repeated Header headers = 8;
+  // Sink records only.
+  int64 kafka_offset = 9;
+  TimestampType timestamp_type = 10;
+  // Source records only: schemaless maps, as in Kafka Connect.
+  optional Value source_partition = 11;
+  optional Value source_offset = 12;
+}
+
+message TopicPartition {
+  string topic = 1;
+  int32 partition = 2;
+}
+
+message TopicPartitionOffset {
+  string topic = 1;
+  int32 partition = 2;
+  int64 offset = 3;
+}
+
+message TaskError {
+  string message = 1;
+  // Java exception class name or Rust error kind.
+  string error_class = 2;
+  string stack_trace = 3;
+  // RetriableException: the runtime retries the same operation later.
+  bool retriable = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Describe / Validate
+// ---------------------------------------------------------------------------
+
+enum ConnectorType {
+  CONNECTOR_TYPE_UNSPECIFIED = 0;
+  SOURCE = 1;
+  SINK = 2;
+}
+
+// Mirrors org.apache.kafka.common.config.ConfigDef.ConfigKey.
+message ConfigKey {
+  string name = 1;
+  // BOOLEAN, STRING, INT, SHORT, LONG, DOUBLE, LIST, CLASS, PASSWORD.
+  string type = 2;
+  optional string default_value = 3;
+  bool required = 4;
+  // HIGH, MEDIUM, LOW.
+  string importance = 5;
+  string documentation = 6;
+  string group = 7;
+  int32 order_in_group = 8;
+  // NONE, SHORT, MEDIUM, LONG.
+  string width = 9;
+  string display_name = 10;
+  repeated string dependents = 11;
+}
+
+message ConnectorDescriptor {
+  // Fully qualified class name, e.g. io.confluent.connect.s3.S3SinkConnector.
+  string class_name = 1;
+  // Short aliases, e.g. S3SinkConnector.
+  repeated string aliases = 2;
+  ConnectorType type = 3;
+  string version = 4;
+  repeated ConfigKey config_keys = 5;
+}
+
+message DescribeRequest {}
+
+message DescribeResponse {
+  uint32 protocol_version = 1;
+  repeated ConnectorDescriptor connectors = 2;
+}
+
+message ValidateRequest {
+  string class_name = 1;
+  map<string, string> config = 2;
+}
+
+message ConfigValue {
+  string name = 1;
+  optional string value = 2;
+  repeated string recommended_values = 3;
+  repeated string errors = 4;
+  bool visible = 5;
+}
+
+message ValidateResponse {
+  repeated ConfigValue values = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Connector instance
+// ---------------------------------------------------------------------------
+
+message StartConnector {
+  string class_name = 1;
+  string connector_name = 2;
+  map<string, string> config = 3;
+}
+
+message GetTaskConfigs {
+  uint32 max_tasks = 1;
+}
+
+message Stop {}
+
+message Ok {}
+
+message TaskConfig {
+  map<string, string> config = 1;
+}
+
+message TaskConfigs {
+  repeated TaskConfig tasks = 1;
+}
+
+// Unsolicited: ConnectorContext.requestTaskReconfiguration().
+message ReconfigurationRequested {}
+
+message ConnectorRequest {
+  uint64 request_id = 1;
+  oneof kind {
+    StartConnector start = 2;
+    GetTaskConfigs task_configs = 3;
+    Stop stop = 4;
+  }
+}
+
+message ConnectorResponse {
+  uint64 request_id = 1;
+  oneof kind {
+    Ok ok = 2;
+    TaskConfigs task_configs = 3;
+    TaskError error = 4;
+    ReconfigurationRequested reconfiguration_requested = 5;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sink task
+// ---------------------------------------------------------------------------
+
+message StartTask {
+  string class_name = 1;
+  string connector_name = 2;
+  int32 task_id = 3;
+  map<string, string> config = 4;
+  // Source tasks only: committed offsets of this connector.
+  repeated SourceOffset offsets = 5;
+}
+
+message Partitions {
+  repeated TopicPartition partitions = 1;
+}
+
+message RecordBatch {
+  repeated ConnectRecord records = 1;
+}
+
+message PreCommit {
+  // Next offsets to consume, per partition (what the runtime would commit).
+  repeated TopicPartitionOffset offsets = 1;
+}
+
+// SinkTaskContext calls made by the task during the previous request.
+message SinkContextActions {
+  repeated TopicPartitionOffset seek = 1;
+  repeated TopicPartition pause = 2;
+  repeated TopicPartition resume = 3;
+  bool request_commit = 4;
+  // SinkTaskContext.timeout(ms): back-off before retrying a RetriableException.
+  optional int64 retry_timeout_ms = 5;
+}
+
+message SinkTaskRequest {
+  uint64 request_id = 1;
+  oneof kind {
+    StartTask start = 2;
+    Partitions open = 3;
+    Partitions close = 4;
+    RecordBatch put = 5;
+    PreCommit pre_commit = 6;
+    Stop stop = 7;
+  }
+}
+
+message CommittableOffsets {
+  repeated TopicPartitionOffset offsets = 1;
+}
+
+message SinkTaskResponse {
+  uint64 request_id = 1;
+  SinkContextActions actions = 2;
+  oneof kind {
+    Ok ok = 3;
+    CommittableOffsets committable = 4;
+    TaskError error = 5;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Source task
+// ---------------------------------------------------------------------------
+
+message SourceOffset {
+  Value partition = 1;
+  Value offset = 2;
+}
+
+message Poll {
+  uint32 max_records = 1;
+}
+
+message RecordMetadata {
+  string topic = 1;
+  int32 partition = 2;
+  int64 offset = 3;
+  optional int64 timestamp = 4;
+}
+
+// Records returned by previous polls were committed (in poll order).
+message CommitRecords {
+  repeated RecordMetadata metadata = 1;
+}
+
+message SourceTaskRequest {
+  uint64 request_id = 1;
+  oneof kind {
+    StartTask start = 2;
+    Poll poll = 3;
+    CommitRecords commit = 4;
+    Stop stop = 5;
+  }
+}
+
+message SourceTaskResponse {
+  uint64 request_id = 1;
+  oneof kind {
+    Ok ok = 2;
+    RecordBatch records = 3;
+    TaskError error = 4;
+  }
+}

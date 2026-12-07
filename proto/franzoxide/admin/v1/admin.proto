@@ -1,0 +1,123 @@
+// Franzoxide admin API: a typed gRPC mirror of the Kafka Connect REST API.
+syntax = "proto3";
+
+package franzoxide.admin.v1;
+
+option java_multiple_files = true;
+option java_package = "io.franzoxide.admin.v1";
+
+service Admin {
+  rpc ServerInfo(ServerInfoRequest) returns (ServerInfoResponse);
+  rpc ListConnectors(ListConnectorsRequest) returns (ListConnectorsResponse);
+  rpc GetConnector(ConnectorRef) returns (ConnectorInfo);
+  rpc PutConnectorConfig(PutConnectorConfigRequest) returns (PutConnectorConfigResponse);
+  rpc DeleteConnector(ConnectorRef) returns (Empty);
+  rpc GetConnectorStatus(ConnectorRef) returns (ConnectorStatus);
+  rpc PauseConnector(ConnectorRef) returns (Empty);
+  rpc ResumeConnector(ConnectorRef) returns (Empty);
+  rpc StopConnector(ConnectorRef) returns (Empty);
+  rpc RestartConnector(RestartConnectorRequest) returns (Empty);
+  rpc RestartTask(TaskRef) returns (Empty);
+  rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
+  rpc ValidateConfig(ValidateConfigRequest) returns (ValidateConfigResponse);
+}
+
+message Empty {}
+
+message ServerInfoRequest {}
+
+message ServerInfoResponse {
+  string version = 1;
+  string commit = 2;
+  string kafka_cluster_id = 3;
+  string worker_id = 4;
+}
+
+message ListConnectorsRequest {}
+
+message ListConnectorsResponse {
+  repeated string names = 1;
+}
+
+message ConnectorRef {
+  string name = 1;
+}
+
+message TaskRef {
+  string connector = 1;
+  int32 task = 2;
+}
+
+message ConnectorInfo {
+  string name = 1;
+  map<string, string> config = 2;
+  repeated int32 tasks = 3;
+  // "source" or "sink".
+  string type = 4;
+}
+
+message PutConnectorConfigRequest {
+  string name = 1;
+  map<string, string> config = 2;
+}
+
+message PutConnectorConfigResponse {
+  bool created = 1;
+  ConnectorInfo info = 2;
+}
+
+message State {
+  // UNASSIGNED, RUNNING, PAUSED, STOPPED, FAILED, RESTARTING.
+  string state = 1;
+  string worker_id = 2;
+  string trace = 3;
+}
+
+message TaskState {
+  int32 id = 1;
+  State state = 2;
+}
+
+message ConnectorStatus {
+  string name = 1;
+  State connector = 2;
+  repeated TaskState tasks = 3;
+  string type = 4;
+}
+
+message RestartConnectorRequest {
+  string name = 1;
+  bool include_tasks = 2;
+  bool only_failed = 3;
+}
+
+message ListPluginsRequest {}
+
+message PluginInfo {
+  string class_name = 1;
+  string type = 2;
+  string version = 3;
+  // "native", "grpc" or "jvm".
+  string transport = 4;
+}
+
+message ListPluginsResponse {
+  repeated PluginInfo plugins = 1;
+}
+
+message ValidateConfigRequest {
+  string class_name = 1;
+  map<string, string> config = 2;
+}
+
+message ConfigValidation {
+  string name = 1;
+  optional string value = 2;
+  repeated string errors = 3;
+}
+
+message ValidateConfigResponse {
+  string class_name = 1;
+  int32 error_count = 2;
+  repeated ConfigValidation configs = 3;
+}
