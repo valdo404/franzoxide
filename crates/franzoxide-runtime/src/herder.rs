@@ -342,10 +342,17 @@ impl Herder {
             config_offset: self.configs.snapshot().offset,
         }
         .encode();
-        let join = match self.group.join(metadata).await {
-            Ok(j) => j,
-            Err(GroupError::UnknownMember) => return Err("member id reset, rejoining".into()),
-            Err(e) => return Err(e.to_string()),
+        // An expired member id is reset by the client: rejoin as a new member.
+        let mut attempts = 0;
+        let join = loop {
+            match self.group.join(metadata.clone()).await {
+                Ok(j) => break j,
+                Err(GroupError::UnknownMember) if attempts < 3 => {
+                    attempts += 1;
+                    tracing::info!("member id expired, rejoining as a new member");
+                }
+                Err(e) => return Err(e.to_string()),
+            }
         };
         let assignments = if join.is_leader() {
             self.refresh().await.map_err(|e| e.to_string())?;

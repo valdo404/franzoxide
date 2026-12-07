@@ -2,6 +2,7 @@
 //! producer for writes and a consumer assigned to every partition, read to
 //! the high watermarks on demand.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use async_trait::async_trait;
 use franzoxide_config::ConfigMap;
 use rdkafka::admin::{AdminClient, AdminOptions, NewTopic, TopicReplication};
 use rdkafka::client::DefaultClientContext;
-use rdkafka::consumer::{Consumer, StreamConsumer};
+use rdkafka::consumer::{BaseConsumer, Consumer, StreamConsumer};
 use rdkafka::error::RDKafkaErrorCode;
 use rdkafka::producer::{FutureProducer, FutureRecord};
 use rdkafka::{Message, Offset, TopicPartitionList};
@@ -63,6 +64,9 @@ pub struct KafkaLog {
     topic: String,
     producer: FutureProducer,
     consumer: Arc<StreamConsumer>,
+    /// Unassigned client for offset queries: on the fetching consumer they
+    /// would queue behind its long-poll fetches.
+    queries: Arc<BaseConsumer>,
     partitions: Vec<i32>,
     timeout: Duration,
 }
@@ -89,31 +93,44 @@ impl KafkaLog {
             .set("isolation.level", "read_uncommitted")
             .set("auto.offset.reset", "earliest");
         let consumer: StreamConsumer = c.create().map_err(|e| kafka_err(topic, e))?;
+        let queries: BaseConsumer = c.create().map_err(|e| kafka_err(topic, e))?;
 
         let consumer = Arc::new(consumer);
-        let (meta_consumer, t) = (consumer.clone(), topic.to_string());
-        let partitions = tokio::task::spawn_blocking(move || {
-            let md = meta_consumer
-                .fetch_metadata(Some(&t), timeout)
-                .map_err(|e| kafka_err(&t, e))?;
-            let topic_md = md
-                .topics()
-                .iter()
-                .find(|m| m.name() == t)
-                .ok_or_else(|| kafka_err(&t, "topic not found"))?;
-            if let Some(err) = topic_md.error() {
-                return Err(kafka_err(&t, format!("{err:?}")));
-            }
-            Ok::<_, StoreError>(
-                topic_md
-                    .partitions()
+        // A topic just created may take a moment to show up in metadata.
+        let deadline = tokio::time::Instant::now() + timeout;
+        let partitions = loop {
+            let (meta_consumer, t) = (consumer.clone(), topic.to_string());
+            let found = tokio::task::spawn_blocking(move || {
+                let md = meta_consumer
+                    .fetch_metadata(Some(&t), Duration::from_secs(10))
+                    .map_err(|e| kafka_err(&t, e))?;
+                let topic_md = md
+                    .topics()
                     .iter()
-                    .map(|p| p.id())
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .await
-        .map_err(|e| kafka_err(topic, e))??;
+                    .find(|m| m.name() == t)
+                    .ok_or_else(|| kafka_err(&t, "topic not found"))?;
+                if let Some(err) = topic_md.error() {
+                    return Err(kafka_err(&t, format!("{err:?}")));
+                }
+                Ok::<_, StoreError>(
+                    topic_md
+                        .partitions()
+                        .iter()
+                        .map(|p| p.id())
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .await
+            .map_err(|e| kafka_err(topic, e))?;
+            match found {
+                Ok(p) if !p.is_empty() => break p,
+                Ok(_) | Err(_) if tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                Ok(p) => break p,
+                Err(e) => return Err(e),
+            }
+        };
         if partitions.is_empty() {
             return Err(kafka_err(topic, "topic has no partitions"));
         }
@@ -128,6 +145,7 @@ impl KafkaLog {
             topic: topic.to_string(),
             producer,
             consumer,
+            queries: Arc::new(queries),
             partitions,
             timeout,
         })
@@ -160,25 +178,48 @@ impl TopicLog for KafkaLog {
     async fn read_to_end(&self, position: &mut LogPosition) -> StoreResult<Vec<LogRecord>> {
         // End offsets as of now.
         let (consumer, topic, partitions, timeout) = (
-            self.consumer.clone(),
+            self.queries.clone(),
             self.topic.clone(),
             self.partitions.clone(),
             self.timeout,
         );
+        let started = tokio::time::Instant::now();
+        // One batched ListOffsets per bound (-2 earliest, -1 latest), like
+        // `Consumer.endOffsets`, instead of a round trip per partition.
         let ends = tokio::task::spawn_blocking(move || {
-            partitions
-                .iter()
-                .map(|p| {
-                    consumer
-                        .fetch_watermarks(&topic, *p, timeout)
-                        .map(|(low, high)| (*p, low, high))
-                        .map_err(|e| kafka_err(&topic, e))
-                })
-                .collect::<StoreResult<Vec<_>>>()
+            let bound = |offset: Offset| {
+                let mut tpl = TopicPartitionList::new();
+                for p in &partitions {
+                    tpl.add_partition_offset(&topic, *p, offset)
+                        .map_err(|e| kafka_err(&topic, e))?;
+                }
+                let listed = consumer
+                    .offsets_for_times(tpl, timeout)
+                    .map_err(|e| kafka_err(&topic, e))?;
+                listed
+                    .elements()
+                    .iter()
+                    .map(|e| {
+                        e.error().map_err(|err| kafka_err(&topic, err))?;
+                        match e.offset() {
+                            Offset::Offset(o) => Ok((e.partition(), o)),
+                            other => Err(kafka_err(&topic, format!("unexpected offset {other:?}"))),
+                        }
+                    })
+                    .collect::<StoreResult<BTreeMap<i32, i64>>>()
+            };
+            let low = bound(Offset::Beginning)?;
+            let high = bound(Offset::End)?;
+            Ok::<_, StoreError>(
+                high.into_iter()
+                    .map(|(p, h)| (p, low.get(&p).copied().unwrap_or(0), h))
+                    .collect::<Vec<_>>(),
+            )
         })
         .await
         .map_err(|e| kafka_err(&self.topic, e))??;
 
+        tracing::trace!(topic = %self.topic, ?ends, "watermarks fetched");
         let pending = |position: &LogPosition| {
             ends.iter().any(|(p, low, high)| {
                 let next = position.get(p).copied().unwrap_or(0).max(*low);
@@ -208,6 +249,7 @@ impl TopicLog for KafkaLog {
                 value: msg.payload().map(<[u8]>::to_vec),
             });
         }
+        tracing::trace!(topic = %self.topic, records = out.len(), elapsed = ?started.elapsed(), "read to end");
         Ok(out)
     }
 }

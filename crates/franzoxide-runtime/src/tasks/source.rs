@@ -182,9 +182,11 @@ impl Runner {
             .await,
             "cannot open the offsets topic"
         );
+        tracing::debug!(task = %ctx.spec.id, "offsets topic opened");
         let mut offsets = OffsetStore::new(Arc::new(log));
         tri!(offsets.refresh().await, "cannot read source offsets");
 
+        tracing::debug!(task = %ctx.spec.id, "source offsets read");
         let transactional = worker.exactly_once_source_support == ExactlyOnceSourceSupport::Enabled;
         let mut cfg = client_config(&ctx.client("producer"));
         cfg.set("client.id", format!("connector-producer-{}", ctx.spec.id))
