@@ -1,0 +1,26 @@
+[package]
+name = "franzoxide-plugin-sdk"
+description = "SDK to write Franzoxide connectors (native or gRPC plugins) and to host them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+franzoxide-proto.workspace = true
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+hyper-util = { version = "0.1", features = ["tokio"] }
+tower = { version = "0.5", features = ["util"] }
+
+[dev-dependencies]
+tempfile.workspace = true
