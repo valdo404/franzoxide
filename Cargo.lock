@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-config"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "regex",
  "serde",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-connect-data"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -900,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-converters"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "apache-avro",
  "async-trait",
@@ -922,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-datefmt"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -931,7 +931,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-file-connectors"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "franzoxide-config",
@@ -944,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-plugin-sdk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "franzoxide-config",
@@ -964,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-proto"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "prost",
  "protoc-bin-vendored",
@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-runtime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1014,7 +1014,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-s3-sink"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "apache-avro",
  "arrow-array",
@@ -1033,6 +1033,7 @@ dependencies = [
  "futures",
  "object_store",
  "parquet",
+ "reqwest",
  "serde_json",
  "tokio",
  "tracing",
@@ -1041,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-transforms"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "chrono-tz",

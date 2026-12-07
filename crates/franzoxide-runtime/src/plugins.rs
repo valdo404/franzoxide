@@ -136,7 +136,9 @@ mod tests {
         }
         assert!(r.resolve("com.example.Missing").is_none());
         assert_eq!(
-            r.resolve("S3SinkConnector").map(|c| c.class().to_string()).as_deref(),
+            r.resolve("S3SinkConnector")
+                .map(|c| c.class().to_string())
+                .as_deref(),
             Some("io.confluent.connect.s3.S3SinkConnector")
         );
         let list = r.list();
