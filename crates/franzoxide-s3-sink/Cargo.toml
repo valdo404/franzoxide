@@ -27,10 +27,9 @@ chrono-tz.workspace = true
 bytes.workspace = true
 object_store = { version = "0.14", features = ["aws"] }
 apache-avro = { version = "0.23", features = ["snappy", "zstandard"] }
-arrow-array = "60"
-arrow-buffer = "60"
-arrow-schema = "60"
-parquet = { version = "60", default-features = false, features = ["arrow", "snap", "zstd", "flate2-zlib-rs"] }
+franzoxide-arrow.workspace = true
+arrow-array.workspace = true
+parquet.workspace = true
 flate2 = "1"
 url = "2"
 

@@ -21,6 +21,19 @@ franzoxide-datefmt = { path = "crates/franzoxide-datefmt" }
 franzoxide-plugin-sdk = { path = "crates/franzoxide-plugin-sdk" }
 franzoxide-file-connectors = { path = "crates/franzoxide-file-connectors" }
 franzoxide-s3-sink = { path = "crates/franzoxide-s3-sink" }
+franzoxide-arrow = { path = "crates/franzoxide-arrow" }
+franzoxide-iceberg-sink = { path = "crates/franzoxide-iceberg-sink" }
+franzoxide-bigquery-sink = { path = "crates/franzoxide-bigquery-sink" }
+
+# Arrow and Parquet follow the versions used by iceberg-rust.
+arrow-array = "58.4"
+arrow-buffer = "58.4"
+arrow-schema = "58.4"
+parquet = { version = "58.4", default-features = false, features = ["arrow", "async", "snap", "zstd", "flate2-zlib-rs"] }
+iceberg = "0.11"
+iceberg-catalog-glue = "0.11"
+iceberg-catalog-rest = "0.11"
+iceberg-storage-opendal = { version = "0.11", features = ["opendal-gcs"] }
 
 tonic = "0.14"
 tonic-prost = "0.14"
