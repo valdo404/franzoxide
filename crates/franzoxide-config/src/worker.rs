@@ -119,7 +119,10 @@ impl WorkerConfig {
             ),
             WorkerMode::Standalone => (
                 m.get_string_or("config.storage.topic", "").to_owned(),
-                m.get_string_or("offset.storage.topic", "").to_owned(),
+                // Source offsets are kept in Kafka, not in
+                // `offset.storage.file.filename`.
+                m.get_string_or("offset.storage.topic", "connect-offsets")
+                    .to_owned(),
                 m.get_string_or("status.storage.topic", "").to_owned(),
             ),
         };
@@ -140,7 +143,12 @@ impl WorkerConfig {
             }
         };
         let rf = |k: &str| -> Result<i16> {
-            let v = m.get_i32(k, 3)?;
+            let default = match mode {
+                WorkerMode::Distributed => 3,
+                // The broker default: standalone workers often run on one broker.
+                WorkerMode::Standalone => -1,
+            };
+            let v = m.get_i32(k, default)?;
             if v == 0 || v < -1 || v > i16::MAX as i32 {
                 return Err(ConfigError::invalid(
                     k,
