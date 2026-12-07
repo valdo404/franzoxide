@@ -79,6 +79,7 @@ pub struct ConnectorStatusInfo {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Validation {
     pub class: String,
+    pub keys: Vec<franzoxide_plugin_sdk::ConfigKey>,
     pub values: Vec<ConfigValue>,
     pub error_count: usize,
 }
@@ -226,6 +227,8 @@ pub struct Herder {
     member_id: String,
     need_rejoin: bool,
     last_heartbeat: Instant,
+    /// Config changes read but not applied yet.
+    pending: Vec<ConfigChange>,
 }
 
 impl Herder {
@@ -252,6 +255,7 @@ impl Herder {
                 member_id: String::new(),
                 need_rejoin: true,
                 last_heartbeat: Instant::now(),
+                pending: Vec::new(),
             },
             HerderHandle { tx },
         )
@@ -302,10 +306,26 @@ impl Herder {
         }
     }
 
-    async fn refresh(&mut self) -> Result<Vec<ConfigChange>, StoreError> {
+    /// Re-reads the internal topics; config changes are queued for
+    /// [`Self::apply_pending`].
+    async fn refresh(&mut self) -> Result<(), StoreError> {
         let changes = self.configs.refresh().await?;
+        self.pending.extend(changes);
         self.statuses.refresh().await?;
-        Ok(changes)
+        Ok(())
+    }
+
+    /// Refreshes and applies every queued change.
+    async fn sync_changes(&mut self) -> Result<(), StoreError> {
+        self.refresh().await?;
+        while !self.pending.is_empty() {
+            for c in std::mem::take(&mut self.pending) {
+                self.apply_change(c).await;
+            }
+            // Our own reactions (task configs...) may have queued more.
+            self.refresh().await?;
+        }
+        Ok(())
     }
 
     // -----------------------------------------------------------------
@@ -359,6 +379,9 @@ impl Herder {
         if assignment.failed() {
             return Err("leader's config is outdated (CONFIG_MISMATCH)".into());
         }
+        // The assignment reflects every change read so far, except restarts.
+        self.pending
+            .retain(|c| matches!(c, ConfigChange::Restart(_)));
         self.generation = join.generation;
         self.member_id = join.member_id;
         self.need_rejoin = false;
@@ -450,6 +473,7 @@ impl Herder {
     }
 
     async fn tick(&mut self) {
+        tracing::trace!(generation = self.generation, "tick");
         if self.last_heartbeat.elapsed() >= self.config.heartbeat_interval {
             self.last_heartbeat = Instant::now();
             match self.group.heartbeat(self.generation).await {
@@ -462,13 +486,8 @@ impl Herder {
                 Err(e) => tracing::warn!("heartbeat failed: {e}"),
             }
         }
-        match self.refresh().await {
-            Ok(changes) => {
-                for c in changes {
-                    self.apply_change(c).await;
-                }
-            }
-            Err(e) => tracing::warn!("cannot refresh internal topics: {e}"),
+        if let Err(e) = self.sync_changes().await {
+            tracing::warn!("cannot refresh internal topics: {e}");
         }
         for name in self.worker.reconfiguration_requests() {
             self.reconcile_task_configs(&name).await;
@@ -476,6 +495,7 @@ impl Herder {
     }
 
     async fn apply_change(&mut self, change: ConfigChange) {
+        tracing::debug!(?change, "config change");
         match change {
             ConfigChange::ConnectorConfig(name) => {
                 if self.worker.has_connector(&name) {
@@ -641,6 +661,7 @@ async fn validate(
         let error_count = values.iter().map(|v| v.errors.len()).sum();
         Ok(Validation {
             class: resolved.class().to_string(),
+            keys: resolved.descriptor.config_keys.clone(),
             values,
             error_count,
         })
@@ -688,9 +709,7 @@ impl Herder {
         self.configs
             .put_connector_config(&name, &config, initial)
             .await?;
-        for c in self.refresh().await? {
-            self.apply_change(c).await;
-        }
+        self.sync_changes().await?;
         Ok((!exists, self.info(&name)?))
     }
 
@@ -747,9 +766,7 @@ impl Herder {
                     let tasks = self.info(&name)?.tasks.len() as u32;
                     self.configs.remove_connector_config(&name).await?;
                     self.statuses.remove_connector(&name, tasks).await?;
-                    for c in self.refresh().await? {
-                        self.apply_change(c).await;
-                    }
+                    self.sync_changes().await?;
                     Ok(())
                 }
                 .await;
@@ -759,9 +776,7 @@ impl Herder {
                 let result = async {
                     self.info(&name)?;
                     self.configs.put_target_state(&name, state).await?;
-                    for c in self.refresh().await? {
-                        self.apply_change(c).await;
-                    }
+                    self.sync_changes().await?;
                     Ok(())
                 }
                 .await;
@@ -771,9 +786,7 @@ impl Herder {
                 let result = async {
                     self.info(&req.connector)?;
                     self.configs.put_restart_request(&req).await?;
-                    for c in self.refresh().await? {
-                        self.apply_change(c).await;
-                    }
+                    self.sync_changes().await?;
                     Ok(())
                 }
                 .await;

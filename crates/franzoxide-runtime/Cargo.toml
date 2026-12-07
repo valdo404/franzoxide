@@ -35,7 +35,12 @@ chrono.workspace = true
 bytes.workspace = true
 murmur2 = "0.1"
 kafka-protocol = "0.18"
+axum.workspace = true
+reqwest.workspace = true
+tonic.workspace = true
 
 [dev-dependencies]
+tower.workspace = true
+http-body-util.workspace = true
 async-trait.workspace = true
 tempfile.workspace = true

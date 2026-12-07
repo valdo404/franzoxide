@@ -210,6 +210,7 @@ impl ConfigStore {
 
     fn apply(&mut self, record: &LogRecord) -> StoreResult<Option<ConfigChange>> {
         let key = record.key_str();
+        tracing::trace!(%key, offset = record.offset, "config record");
         let value: Option<Json> = match &record.value {
             None => None,
             Some(bytes) => {
