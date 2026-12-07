@@ -33,6 +33,14 @@ fn canonical(partition: &Value) -> String {
     value_to_json(partition).to_string()
 }
 
+/// Serialized offset value; `None` (tombstone) for `Value::Null`.
+pub fn offset_value(offset: &Value) -> Option<Vec<u8>> {
+    match offset {
+        Value::Null => None,
+        o => Some(serde_json::to_vec(&value_to_json(o)).expect("serializable")),
+    }
+}
+
 impl OffsetStore {
     pub fn new(log: Arc<dyn TopicLog>) -> Self {
         OffsetStore {
@@ -92,12 +100,8 @@ impl OffsetStore {
     /// Writes offsets; a `Value::Null` offset writes a tombstone.
     pub async fn write(&self, connector: &str, offsets: &[(Value, Value)]) -> StoreResult<()> {
         for (partition, offset) in offsets {
-            let value = match offset {
-                Value::Null => None,
-                o => Some(serde_json::to_vec(&value_to_json(o)).expect("serializable")),
-            };
             self.log
-                .send(offset_key(connector, partition), value)
+                .send(offset_key(connector, partition), offset_value(offset))
                 .await?;
         }
         Ok(())

@@ -12,7 +12,7 @@ pub use config::{
     ClusterConfigState, ConfigChange, ConfigStore, ConnectorTaskId, RestartRequest, TargetState,
 };
 pub use log::{LogPosition, LogRecord, MemoryLog, TopicLog};
-pub use offsets::OffsetStore;
+pub use offsets::{OffsetStore, offset_key, offset_value};
 pub use status::{ConnectorState, StatusStore, TaskStatus};
 
 /// Errors of the internal stores.

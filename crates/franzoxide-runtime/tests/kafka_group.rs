@@ -126,7 +126,7 @@ async fn internal_topics_on_kafka() {
         .await
         .unwrap();
     store
-        .put_task_configs("c", &[config.clone()])
+        .put_task_configs("c", std::slice::from_ref(&config))
         .await
         .unwrap();
     store.refresh().await.unwrap();

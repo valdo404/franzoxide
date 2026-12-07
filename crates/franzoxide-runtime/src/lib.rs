@@ -7,4 +7,5 @@ pub mod kafka;
 pub mod plugins;
 pub mod rest;
 pub mod store;
+pub mod tasks;
 pub mod worker;
