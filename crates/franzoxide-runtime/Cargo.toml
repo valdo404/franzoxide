@@ -34,6 +34,7 @@ uuid.workspace = true
 chrono.workspace = true
 bytes.workspace = true
 murmur2 = "0.1"
+kafka-protocol = "0.18"
 
 [dev-dependencies]
 tempfile.workspace = true
