@@ -1,0 +1,17 @@
+[package]
+name = "franzoxide-connect-data"
+description = "Kafka Connect data model (Schema, Struct, records) for Franzoxide"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+franzoxide-proto.workspace = true
+indexmap.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+num-bigint = "0.5"
+chrono.workspace = true
+base64.workspace = true
