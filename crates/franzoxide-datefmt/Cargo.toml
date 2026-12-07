@@ -1,0 +1,16 @@
+[package]
+name = "franzoxide-datefmt"
+description = "Java SimpleDateFormat / java.time / Joda-Time date patterns for chrono"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[dependencies]
+chrono.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+chrono-tz.workspace = true

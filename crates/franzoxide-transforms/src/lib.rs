@@ -4,7 +4,7 @@
 //! that `transforms.*` configurations written for Kafka Connect work as-is.
 //! The `$Key` / `$Value` variants select which part of the record is changed.
 
-pub mod datefmt;
+pub use franzoxide_datefmt as datefmt;
 mod fields;
 mod headers;
 mod predicates;
@@ -25,6 +25,15 @@ pub enum TransformError {
     Data(String),
     #[error("configuration error: {0}")]
     Config(String),
+}
+
+impl From<franzoxide_datefmt::DateFormatError> for TransformError {
+    fn from(e: franzoxide_datefmt::DateFormatError) -> Self {
+        match e {
+            franzoxide_datefmt::DateFormatError::Pattern(m) => TransformError::Config(m),
+            franzoxide_datefmt::DateFormatError::Parse(m) => TransformError::Data(m),
+        }
+    }
 }
 
 impl From<franzoxide_connect_data::DataError> for TransformError {

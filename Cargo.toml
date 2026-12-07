@@ -17,6 +17,7 @@ franzoxide-connect-data = { path = "crates/franzoxide-connect-data" }
 franzoxide-config = { path = "crates/franzoxide-config" }
 franzoxide-converters = { path = "crates/franzoxide-converters" }
 franzoxide-transforms = { path = "crates/franzoxide-transforms" }
+franzoxide-datefmt = { path = "crates/franzoxide-datefmt" }
 franzoxide-plugin-sdk = { path = "crates/franzoxide-plugin-sdk" }
 franzoxide-file-connectors = { path = "crates/franzoxide-file-connectors" }
 franzoxide-s3-sink = { path = "crates/franzoxide-s3-sink" }

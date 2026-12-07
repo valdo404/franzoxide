@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 franzoxide-connect-data.workspace = true
 franzoxide-config.workspace = true
+franzoxide-datefmt.workspace = true
 thiserror.workspace = true
 regex.workspace = true
 chrono.workspace = true

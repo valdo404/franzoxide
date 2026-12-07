@@ -1,9 +1,32 @@
-//! Java `SimpleDateFormat` / Joda `DateTimeFormat` patterns, translated to
-//! chrono format strings.
+//! Java date patterns (`SimpleDateFormat`, `java.time.DateTimeFormatter`,
+//! Joda-Time `DateTimeFormat`) translated once to chrono format strings,
+//! then used to format and parse timestamps.
+//!
+//! Kafka Connect configurations carry such patterns: `TimestampConverter`
+//! and `TimestampRouter` SMTs, `path.format` of the storage partitioners...
+//!
+//! ```
+//! use franzoxide_datefmt::JavaDateFormat;
+//!
+//! let f = JavaDateFormat::new("'year'=YYYY/'month'=MM/'day'=dd").unwrap();
+//! assert_eq!(f.format_millis(0, &chrono::Utc), "year=1970/month=01/day=01");
+//! assert_eq!(f.chrono_pattern(), "year=%Y/month=%m/day=%d");
+//! ```
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone};
 
-use crate::{Result, TransformError};
+/// Errors of this crate.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum DateFormatError {
+    /// The pattern uses a letter with no chrono equivalent.
+    #[error("{0}")]
+    Pattern(String),
+    /// A string does not match the pattern.
+    #[error("{0}")]
+    Parse(String),
+}
+
+pub type Result<T> = std::result::Result<T, DateFormatError>;
 
 /// A compiled Java date pattern.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +108,7 @@ impl JavaDateFormat {
                 ('X', 1) => "%#z",
                 ('X', _) => "%:z",
                 _ => {
-                    return Err(TransformError::Config(format!(
+                    return Err(DateFormatError::Pattern(format!(
                         "unsupported pattern letter `{c}` in date format `{pattern}`"
                     )));
                 }
@@ -99,8 +122,14 @@ impl JavaDateFormat {
         })
     }
 
+    /// The Java pattern.
     pub fn pattern(&self) -> &str {
         &self.pattern
+    }
+
+    /// The equivalent chrono format string.
+    pub fn chrono_pattern(&self) -> &str {
+        &self.chrono
     }
 
     /// Formats epoch millis in a time zone.
@@ -129,7 +158,7 @@ impl JavaDateFormat {
                 .and_utc()
                 .timestamp_millis());
         }
-        Err(TransformError::Data(format!(
+        Err(DateFormatError::Parse(format!(
             "Could not parse timestamp: value ({s}) does not match pattern ({})",
             self.pattern
         )))
@@ -147,6 +176,19 @@ fn push_literal(out: &mut String, c: char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literals_and_quotes() {
+        assert_eq!(
+            JavaDateFormat::new("'it''s' yyyy '%'").unwrap().chrono_pattern(),
+            "it's %Y %%"
+        );
+        assert_eq!(JavaDateFormat::new("''").unwrap().chrono_pattern(), "'");
+        assert!(matches!(
+            JavaDateFormat::new("yyyy QQ"),
+            Err(DateFormatError::Pattern(_))
+        ));
+    }
 
     #[test]
     fn translates_java_patterns() {
