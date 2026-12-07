@@ -120,7 +120,10 @@ async fn avro_records_to_bigquery() {
             "sanitizeTopics": "true",
             "autoCreateTables": "true",
             "timePartitioningType": "NONE",
-            "kafkaDataFieldName": "kafka",
+            // Not `kafkaDataFieldName`: the emulator rejects its nested
+            // `partition` and `offset` columns (reserved words it does not
+            // quote), which BigQuery accepts.
+            "kafkaKeyFieldName": "kafka_key",
             "value.converter": "io.confluent.connect.avro.AvroConverter",
             "value.converter.schema.registry.url": "http://schema-registry:8081",
         }}))
@@ -192,5 +195,5 @@ async fn avro_records_to_bigquery() {
         .map(|i| ((i + 1).to_string(), CUSTOMERS[i].into(), CITIES[i].into()))
         .collect();
     assert_eq!(got, expected, "rows: {rows:?}");
-    assert!(names.contains(&"kafka"), "columns: {names:?}");
+    assert!(names.contains(&"kafka_key"), "columns: {names:?}");
 }

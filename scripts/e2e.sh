@@ -24,4 +24,4 @@ build=(--build)
 [ -n "${NO_BUILD:-}" ] && build=(--no-build)
 docker compose up -d "${build[@]}" --wait --wait-timeout 180
 
-FRANZOXIDE_E2E=1 cargo test -p franzoxide-s3-sink -p franzoxide-iceberg-sink -p franzoxide-bigquery-sink --test e2e -- --nocapture
+FRANZOXIDE_E2E=1 cargo test --no-fail-fast -p franzoxide-s3-sink -p franzoxide-iceberg-sink -p franzoxide-bigquery-sink --test e2e -- --nocapture
