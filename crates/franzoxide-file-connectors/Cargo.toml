@@ -1,0 +1,19 @@
+[package]
+name = "franzoxide-file-connectors"
+description = "FileStreamSource/FileStreamSink connectors (reference plugin)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+franzoxide-plugin-sdk.workspace = true
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
