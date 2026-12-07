@@ -1,0 +1,17 @@
+[package]
+name = "franzoxide-transforms"
+description = "Kafka Connect single message transforms (SMTs) and predicates in Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+serde_json.workspace = true
