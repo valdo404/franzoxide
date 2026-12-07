@@ -106,7 +106,7 @@ fn avro_record(i: usize) -> Value {
         "id": i + 1,
         "customer": CUSTOMERS[i],
         "amount": 12.5 * (i + 1) as f64,
-        "paid": i % 2 == 0,
+        "paid": i.is_multiple_of(2),
         "note": if i == 0 { json!(null) } else { json!({"string": "fragile"}) },
         "tags": ["a", format!("t{i}")],
         "attributes": {"channel": "web"},
@@ -124,7 +124,7 @@ fn json_schema_record(i: usize) -> Value {
         "id": i + 1,
         "customer": CUSTOMERS[i],
         "amount": 12.5 * (i + 1) as f64,
-        "paid": i % 2 == 0,
+        "paid": i.is_multiple_of(2),
         "note": if i == 0 { json!(null) } else { json!("fragile") },
         "tags": ["a", format!("t{i}")],
         "address": {"city": CITIES[i], "zip": format!("7500{i}")},
@@ -136,14 +136,14 @@ fn protobuf_record(i: usize) -> Value {
         "id": i + 1,
         "customer": CUSTOMERS[i],
         "amount": 12.5 * (i + 1) as f64,
-        "paid": i % 2 == 0,
+        "paid": i.is_multiple_of(2),
         "tags": ["a", format!("t{i}")],
         "attributes": {"channel": "web"},
         "address": {"city": CITIES[i], "zip": format!("7500{i}")},
         "status": if i == 2 { "SHIPPED" } else { "NEW" },
         "created_at": format!("2024-01-0{}T10:00:00Z", i + 1),
     });
-    let (k, val) = if i % 2 == 0 {
+    let (k, val) = if i.is_multiple_of(2) {
         ("card", "4242")
     } else {
         ("iban", "FR76")

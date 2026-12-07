@@ -21,6 +21,8 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
     table creation and schema updates. BigQuery can also query the Iceberg
     tables written through the BigLake catalog.
   - **FileStream** source and sink.
+- **NATS JetStream** source and sink, shipped as the `franzoxide-nats` gRPC
+  plugin: deduplicated publications, exactly once from a stream to Kafka.
 - **Distributed**: workers form a group through the Kafka group protocol;
   source tasks can run exactly once (transactions, KIP-618 style).
 
@@ -30,7 +32,9 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
 
 [`docker-compose.yml`](docker-compose.yml) starts Kafka (KRaft), the
 Confluent Schema Registry, SeaweedFS (S3), an Iceberg REST catalog, a
-BigQuery emulator and two franzoxide workers forming one Connect cluster:
+BigQuery emulator, a NATS server with JetStream and two franzoxide workers
+forming one Connect cluster (they load the NATS connectors from the
+`franzoxide-nats` gRPC plugin):
 
 ```bash
 docker compose up -d --build --wait
@@ -46,6 +50,7 @@ curl -s localhost:8083/connector-plugins | jq
 | SeaweedFS S3 (key/secret `franzoxide`) | `http://localhost:8333` | `http://seaweedfs:8333`, bucket `franzoxide` |
 | Iceberg REST catalog | `http://localhost:8181` | `http://iceberg-rest:8181`, warehouse `s3://franzoxide/warehouse` |
 | BigQuery emulator (project `franzoxide`, dataset `e2e`) | `http://localhost:9050` | `http://bigquery:9050/bigquery/v2` |
+| NATS (JetStream, monitoring on `:8222`) | `nats://localhost:4222` | `nats://nats:4222` |
 | franzoxide REST | `http://localhost:8083`, `:8084` | `http://franzoxide-1:8083`, `franzoxide-2:8083` |
 
 ### S3
@@ -154,6 +159,42 @@ Against Google Cloud, drop `keySource` and `franzoxide.bigquery.url`, and
 set `keyfile` to a service account key (or `"keySource":
 "APPLICATION_DEFAULT"`). See the [BigQuery sink](crates/franzoxide-bigquery-sink).
 
+### NATS JetStream
+
+The workers start the `franzoxide-nats` plugin
+(`CONNECT_FRANZOXIDE_PLUGINS_GRPC=exec:/usr/local/bin/franzoxide-nats`) and
+list its connectors next to the built-in ones. A stream for the subjects
+`orders.>` (with the [`nats` CLI](https://github.com/nats-io/natscli)), a
+sink from the `orders` topic, and a source back to Kafka:
+
+```bash
+nats -s localhost:4222 stream add ORDERS --subjects 'orders.>' --defaults
+
+curl -s -X PUT localhost:8083/connectors/orders-nats/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "io.franzoxide.connect.nats.JetStreamSinkConnector",
+    "topics": "orders",
+    "nats.url": "nats://nats:4222",
+    "nats.subject": "orders.${topic}",
+    "value.converter": "org.apache.kafka.connect.storage.StringConverter"
+  }'
+
+curl -s -X PUT localhost:8083/connectors/orders-from-nats/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "io.franzoxide.connect.nats.JetStreamSourceConnector",
+    "nats.url": "nats://nats:4222",
+    "nats.stream": "ORDERS",
+    "kafka.topic": "orders-replica",
+    "value.format": "bytes",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.converters.ByteArrayConverter"
+  }'
+```
+
+The sink sets `Nats-Msg-Id` to `<topic>-<partition>-<offset>`, so replayed
+records are deduplicated by the stream; the source keeps the stream sequence
+in the Connect offsets. See the [NATS connectors](crates/franzoxide-nats-connectors).
+
 ### Managing connectors
 
 Other usual calls: `GET /connectors?expand=status`, `PUT
@@ -196,6 +237,7 @@ docker run -v $PWD/conf:/conf ghcr.io/valdo404/franzoxide:latest \
 
 ```bash
 cargo build --release -p franzoxide-runtime   # target/release/franzoxide
+cargo build --release -p franzoxide-nats-connectors   # the franzoxide-nats plugin
 docker build -t franzoxide .
 ```
 
@@ -213,8 +255,10 @@ scripts/e2e.sh             # end to end, on the compose stack
 The end to end tests produce Avro, JSON Schema and Protobuf records with the
 Confluent console producers and check the JSON, Avro and Parquet objects
 written to SeaweedFS by nine S3 sink connectors spread over both workers,
-the Iceberg table written through the REST catalog, and the rows streamed
-to the BigQuery emulator.
+the Iceberg table written through the REST catalog, the rows streamed
+to the BigQuery emulator, and a round trip Kafka → JetStream → Kafka through
+the NATS gRPC plugin. `NATS_URL=nats://localhost:4222 cargo test` also runs
+the NATS connectors on both plugin transports (native and gRPC).
 `KEEP=1` leaves the stack running.
 
 ## Layout
@@ -234,6 +278,7 @@ to the BigQuery emulator.
 | [`franzoxide-s3-sink`](crates/franzoxide-s3-sink) | S3 sink |
 | [`franzoxide-iceberg-sink`](crates/franzoxide-iceberg-sink) | Iceberg sink (REST, Glue, BigLake) |
 | [`franzoxide-bigquery-sink`](crates/franzoxide-bigquery-sink) | BigQuery sink |
+| [`franzoxide-nats-connectors`](crates/franzoxide-nats-connectors) | NATS JetStream source and sink (`franzoxide-nats` gRPC plugin) |
 
 See [GAP.md](GAP.md) for the differences with Kafka Connect.
 

@@ -30,11 +30,15 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: NATS server (JetStream) for the NATS connector tests
+        run: docker run -d --name nats -p 4222:4222 nats:2.12 -js
       - name: Test
+        env:
+          NATS_URL: nats://localhost:4222
         run: cargo test --workspace --locked
 
   e2e:
-    name: End to end (Kafka, Schema Registry, SeaweedFS)
+    name: End to end (compose stack)
     runs-on: ubuntu-24.04
     needs: rust
     steps:
@@ -52,5 +56,5 @@ jobs:
           tags: ghcr.io/valdo404/franzoxide:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Avro, JSON Schema and Protobuf to S3 (JSON, Avro, Parquet)
+      - name: S3, Iceberg, BigQuery and NATS connectors
         run: NO_BUILD=1 scripts/e2e.sh

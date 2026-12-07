@@ -67,6 +67,13 @@ schema updates and the Kafka key and metadata columns. Not supported:
 upserts and deletes, GCS batch loading, the Storage Write API, schema
 retrievers other than the record schema, and `allowSchemaUnionization`.
 
+## NATS JetStream connectors
+
+Not a Kafka Connect replacement: no common configuration exists (the
+Synadia and community connectors differ), so the keys are franzoxide's own
+(`nats.*`). The source runs one task per connector and does not use durable
+consumers; the sink does not wait for a reply on request subjects.
+
 ## Roadmap
 
 | Version | Content |

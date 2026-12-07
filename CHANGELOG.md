@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+### Connectors
+- NATS JetStream sink: subjects built from the topic, partition and key, headers copied, `Nats-Msg-Id` set to `<topic>-<partition>-<offset>` so replays are deduplicated, publications acknowledged before offsets are committed; core NATS mode.
+- NATS JetStream source: ordered consumer from the sequence kept in the Connect offsets, subject filters, subject as key, headers, publication timestamp; exactly once with `exactly.once.source.support=enabled`.
+- Both ship as `franzoxide-nats`, an out of process gRPC plugin, and are tested on the native and gRPC transports.
+
+### Docker
+- The image ships `/usr/local/bin/franzoxide-nats`; the compose stack adds NATS 2.12 with JetStream and the workers load the plugin. The end to end tests cover a Kafka → JetStream → Kafka round trip.
+
+### Build
+- Minimum Rust version 1.95.
+
 ## 0.4.0
 
 ### Connectors

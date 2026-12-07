@@ -49,7 +49,7 @@ fn record(i: usize) -> Value {
         "id": i + 1,
         "customer": CUSTOMERS[i],
         "amount": 12.5 * (i + 1) as f64,
-        "paid": i % 2 == 0,
+        "paid": i.is_multiple_of(2),
         "note": if i == 0 { json!(null) } else { json!({"string": "fragile"}) },
         "tags": ["a", format!("t{i}")],
         "attributes": {"channel": "web"},

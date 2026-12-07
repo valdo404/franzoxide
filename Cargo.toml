@@ -4,9 +4,9 @@ members = ["crates/*"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 license = "MIT"
 authors = ["Laurent Valdes"]
 repository = "https://github.com/valdo404/franzoxide"
@@ -24,6 +24,7 @@ franzoxide-s3-sink = { path = "crates/franzoxide-s3-sink" }
 franzoxide-arrow = { path = "crates/franzoxide-arrow" }
 franzoxide-iceberg-sink = { path = "crates/franzoxide-iceberg-sink" }
 franzoxide-bigquery-sink = { path = "crates/franzoxide-bigquery-sink" }
+franzoxide-nats-connectors = { path = "crates/franzoxide-nats-connectors" }
 
 # Arrow and Parquet follow the versions used by iceberg-rust.
 arrow-array = "58.4"

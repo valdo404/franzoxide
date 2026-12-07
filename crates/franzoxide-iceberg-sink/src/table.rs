@@ -456,17 +456,14 @@ async fn create_table(
         .namespace_exists(namespace)
         .await
         .map_err(iceberg_err)?
+        && let Err(e) = catalog.create_namespace(namespace, HashMap::new()).await
+        // Created meanwhile by another task.
+        && !catalog
+            .namespace_exists(namespace)
+            .await
+            .map_err(iceberg_err)?
     {
-        if let Err(e) = catalog.create_namespace(namespace, HashMap::new()).await {
-            // Created meanwhile by another task.
-            if !catalog
-                .namespace_exists(namespace)
-                .await
-                .map_err(iceberg_err)?
-            {
-                return Err(iceberg_err(e));
-            }
-        }
+        return Err(iceberg_err(e));
     }
     let creation = TableCreation::builder()
         .name(ident.name().to_owned())

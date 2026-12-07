@@ -1,0 +1,31 @@
+[package]
+name = "franzoxide-nats-connectors"
+description = "NATS JetStream source and sink connectors, served to franzoxide workers as a gRPC plugin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[[bin]]
+name = "franzoxide-nats"
+path = "src/main.rs"
+
+[dependencies]
+franzoxide-plugin-sdk.workspace = true
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde_json.workspace = true
+futures.workspace = true
+bytes.workspace = true
+async-nats = { version = "0.53", default-features = false, features = ["jetstream", "nkeys", "ring", "server_2_10", "server_2_11", "server_2_12"] }
+
+[dev-dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
