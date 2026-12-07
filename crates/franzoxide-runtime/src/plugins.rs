@@ -69,6 +69,10 @@ impl PluginRegistry {
             "iceberg-sink",
             franzoxide_iceberg_sink::bundle(),
         )));
+        r.add(Arc::new(NativePlugin::new(
+            "bigquery-sink",
+            franzoxide_bigquery_sink::bundle(),
+        )));
         r
     }
 
@@ -146,7 +150,7 @@ mod tests {
             Some("io.confluent.connect.s3.S3SinkConnector")
         );
         let list = r.list();
-        assert_eq!(list.len(), 4);
+        assert_eq!(list.len(), 5);
         assert_eq!(list[0].connector_type, "sink");
         assert_eq!(list[0].transport, "native");
     }

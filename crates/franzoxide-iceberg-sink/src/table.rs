@@ -492,7 +492,8 @@ pub fn partition_spec(
     schema: &IcebergSchema,
     terms: &[String],
 ) -> ConnectResult<UnboundPartitionSpec> {
-    let mut builder = UnboundPartitionSpec::builder();
+    // The Java REST catalogs require the spec id.
+    let mut builder = UnboundPartitionSpec::builder().with_spec_id(0);
     for term in terms {
         let (column, transform, suffix) = parse_term(term)?;
         let field = schema.field_by_name(&column).ok_or_else(|| {

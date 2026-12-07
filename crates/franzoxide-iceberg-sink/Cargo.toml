@@ -25,9 +25,16 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+gcp_auth = "0.13"
+base64.workspace = true
+http = "1"
 
 [dev-dependencies]
 tokio.workspace = true
 futures.workspace = true
 iceberg.workspace = true
 arrow-array.workspace = true
+iceberg-catalog-rest.workspace = true
+iceberg-storage-opendal.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true

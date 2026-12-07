@@ -16,7 +16,10 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
   with the Confluent S3 sink configuration (JSON, Avro, Parquet, ByteArray;
   Default, Field and time based partitioners), and an Iceberg sink
   compatible with the Apache Iceberg sink configuration (REST and AWS Glue
-  catalogs, auto-creation, partitioning, schema evolution, exactly once).
+  catalogs, auto-creation, partitioning, schema evolution, exactly once),
+  and a BigQuery sink compatible with the WePay / Confluent configuration.
+  BigQuery can also read the Iceberg tables written through the BigLake
+  catalog (`iceberg.catalog.type=biglake`).
 - **Distributed**: workers form a group through the Kafka group protocol;
   source tasks can run exactly once (transactions, KIP-618 style).
 
@@ -25,8 +28,8 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
 ### The compose stack
 
 [`docker-compose.yml`](docker-compose.yml) starts Kafka (KRaft), the
-Confluent Schema Registry, SeaweedFS (S3) and two franzoxide workers forming
-one Connect cluster:
+Confluent Schema Registry, SeaweedFS (S3), an Iceberg REST catalog, a
+BigQuery emulator and two franzoxide workers forming one Connect cluster:
 
 ```bash
 docker compose up -d --build --wait
@@ -40,6 +43,8 @@ curl -s localhost:8083/connector-plugins | jq
 | Kafka | `localhost:9092` | `kafka:9092` |
 | Schema Registry | `http://localhost:8081` | `http://schema-registry:8081` |
 | SeaweedFS S3 (key/secret `franzoxide`) | `http://localhost:8333` | `http://seaweedfs:8333`, bucket `franzoxide` |
+| Iceberg REST catalog | `http://localhost:8181` | `http://iceberg-rest:8181`, warehouse `s3://franzoxide/warehouse` |
+| BigQuery emulator (project `franzoxide`, dataset `e2e`) | `http://localhost:9050` | `http://bigquery:9050/bigquery/v2` |
 | franzoxide REST | `http://localhost:8083`, `:8084` | `http://franzoxide-1:8083`, `franzoxide-2:8083` |
 
 ### Creating a connector
@@ -139,9 +144,11 @@ cargo test --workspace     # unit and integration tests
 scripts/e2e.sh             # end to end, on the compose stack
 ```
 
-The end to end test produces Avro, JSON Schema and Protobuf records with the
-Confluent console producers and checks the JSON, Avro and Parquet objects
-written to SeaweedFS by nine S3 sink connectors spread over both workers.
+The end to end tests produce Avro, JSON Schema and Protobuf records with the
+Confluent console producers and check the JSON, Avro and Parquet objects
+written to SeaweedFS by nine S3 sink connectors spread over both workers,
+the Iceberg table written through the REST catalog, and the rows streamed
+to the BigQuery emulator.
 `KEEP=1` leaves the stack running.
 
 ## Layout
@@ -159,7 +166,8 @@ written to SeaweedFS by nine S3 sink connectors spread over both workers.
 | [`franzoxide-proto`](crates/franzoxide-proto) | Plugin and admin protocols |
 | [`franzoxide-file-connectors`](crates/franzoxide-file-connectors) | FileStream source and sink |
 | [`franzoxide-s3-sink`](crates/franzoxide-s3-sink) | S3 sink |
-| [`franzoxide-iceberg-sink`](crates/franzoxide-iceberg-sink) | Iceberg sink (REST, Glue) |
+| [`franzoxide-iceberg-sink`](crates/franzoxide-iceberg-sink) | Iceberg sink (REST, Glue, BigLake) |
+| [`franzoxide-bigquery-sink`](crates/franzoxide-bigquery-sink) | BigQuery sink |
 
 See [GAP.md](GAP.md) for the differences with Kafka Connect.
 

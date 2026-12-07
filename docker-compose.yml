@@ -1,10 +1,12 @@
-# Kafka (KRaft) + Confluent Schema Registry + SeaweedFS (S3) + two
-# franzoxide workers forming one Connect cluster.
+# Kafka (KRaft) + Confluent Schema Registry + SeaweedFS (S3) + an Iceberg
+# REST catalog + a BigQuery emulator + two franzoxide workers forming one Connect cluster.
 #
 #   docker compose up -d --build
 #   curl localhost:8083/connector-plugins
 #
 # REST: worker 1 on :8083, worker 2 on :8084. S3: http://localhost:8333.
+# Iceberg REST catalog: http://localhost:8181. BigQuery emulator:
+# http://localhost:9050.
 
 x-worker: &worker
   build: .
@@ -93,6 +95,34 @@ services:
         out=$$(echo 's3.bucket.create -name franzoxide' | weed shell -master=seaweedfs:9333 2>&1)
         echo "$$out"
         echo "$$out" | grep -Eq 'created bucket|already exists'
+
+  # Iceberg REST catalog storing its tables in SeaweedFS.
+  iceberg-rest:
+    image: apache/iceberg-rest-fixture:1.10.0
+    hostname: iceberg-rest
+    depends_on:
+      seaweedfs-init:
+        condition: service_completed_successfully
+    ports: ["8181:8181"]
+    environment:
+      CATALOG_WAREHOUSE: s3://franzoxide/warehouse
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://seaweedfs:8333
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+      AWS_ACCESS_KEY_ID: franzoxide
+      AWS_SECRET_ACCESS_KEY: franzoxide
+      AWS_REGION: us-east-1
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8181/v1/config"]
+      interval: 3s
+      retries: 40
+
+  # BigQuery emulator: project `franzoxide`, dataset `e2e`.
+  bigquery:
+    image: ghcr.io/goccy/bigquery-emulator:0.6.6
+    hostname: bigquery
+    command: --project=franzoxide --dataset=e2e
+    ports: ["9050:9050"]
 
   franzoxide-1:
     <<: *worker

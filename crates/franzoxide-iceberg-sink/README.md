@@ -12,6 +12,7 @@ the configuration of the Apache Iceberg Kafka Connect sink
 |---|---|
 | `rest` (default) | Iceberg REST catalog: `uri`, `warehouse`, `token`, `credential`, `oauth2-server-uri`, `scope`, `header.*` |
 | `glue` | AWS Glue: `warehouse` (`s3://...`), `glue.id`, `client.region`, `client.profile`, `glue.endpoint` |
+| `biglake` | Google BigLake REST catalog (BigQuery reads the tables): `warehouse` (`gs://bucket` or `bq://projects/<project>`), `gcp.project`, `gcp.credentials-file` |
 | `memory` | In-process catalog (tests) |
 
 `iceberg.catalog.catalog-impl=org.apache.iceberg.aws.glue.GlueCatalog` or
@@ -19,6 +20,27 @@ the configuration of the Apache Iceberg Kafka Connect sink
 `iceberg.catalog.*` settings go to the catalog and its file IO
 (`s3.endpoint`, `s3.access-key-id`, `s3.secret-access-key`, `s3.region`,
 `s3.path-style-access`, `gcs.*`...).
+
+`rest.auth.type=google` authenticates any REST catalog with Google
+credentials: `gcp.credentials-file` (service account key) or the
+application default credentials, refreshed before they expire.
+
+## Over BigQuery
+
+```json
+{
+  "connector.class": "org.apache.iceberg.connect.IcebergSinkConnector",
+  "topics": "orders",
+  "iceberg.tables": "sales.orders",
+  "iceberg.tables.auto-create-enabled": "true",
+  "iceberg.catalog.type": "biglake",
+  "iceberg.catalog.warehouse": "gs://my-bucket/warehouse",
+  "iceberg.catalog.gcp.project": "my-project"
+}
+```
+
+Data files go to GCS with the same service account (`gcp.credentials-file`),
+else with the application default credentials.
 
 ## Example
 

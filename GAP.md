@@ -56,6 +56,16 @@ so a table gets one snapshot per task and commit interval. Not supported:
 upserts and CDC (`iceberg.tables.upsert-mode-enabled`, `cdc-field`,
 equality deletes), type promotion (`int` to `long`...), Hive, Nessie and
 JDBC catalogs, `iceberg.tables.default-id-columns` and branches.
+`iceberg.catalog.type=biglake` (franzoxide) targets the Google BigLake REST
+catalog with Google credentials, so BigQuery reads the tables.
+
+## BigQuery sink
+
+Compatible with the configuration of the WePay / Confluent BigQuery sink for
+streaming inserts (`insertAll`), table creation, partitioning, clustering,
+schema updates and the Kafka key and metadata columns. Not supported:
+upserts and deletes, GCS batch loading, the Storage Write API, schema
+retrievers other than the record schema, and `allowSchemaUnionization`.
 
 ## Roadmap
 

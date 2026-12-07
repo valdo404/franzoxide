@@ -26,6 +26,9 @@ pub const TABLE_PREFIX: &str = "iceberg.table.";
 pub enum CatalogKind {
     Rest,
     Glue,
+    /// Google BigLake Iceberg REST catalog: tables in GCS, readable from
+    /// BigQuery.
+    BigLake,
     /// In-process catalog, shared by the connectors of the process (tests).
     Memory,
 }
@@ -179,9 +182,10 @@ fn catalog_kind(props: &HashMap<String, String>) -> ConnectResult<CatalogKind> {
         return match t.to_ascii_lowercase().as_str() {
             "rest" => Ok(CatalogKind::Rest),
             "glue" => Ok(CatalogKind::Glue),
+            "biglake" => Ok(CatalogKind::BigLake),
             "memory" => Ok(CatalogKind::Memory),
             other => Err(err(format!(
-                "unsupported {CATALOG_PREFIX}type {other} (rest, glue or memory)"
+                "unsupported {CATALOG_PREFIX}type {other} (rest, glue, biglake or memory)"
             ))),
         };
     }
@@ -246,7 +250,7 @@ pub fn config_keys() -> Vec<ConfigKey> {
             "iceberg.catalog.type",
             String,
             "rest",
-            "rest, glue or memory.",
+            "rest, glue, biglake or memory.",
         ),
         ConfigKey::optional(
             "iceberg.catalog.uri",

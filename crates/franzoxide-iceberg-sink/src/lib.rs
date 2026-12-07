@@ -10,6 +10,7 @@
 
 pub mod catalog;
 pub mod config;
+pub mod google;
 pub mod table;
 
 use std::collections::{BTreeMap, HashMap};
