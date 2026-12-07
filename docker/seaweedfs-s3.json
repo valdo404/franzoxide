@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "franzoxide",
+      "credentials": [{ "accessKey": "franzoxide", "secretKey": "franzoxide" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

@@ -1,37 +1,33 @@
-FROM rust:1.85-slim AS chef
-RUN apt-get update && \
-    apt-get install -y pkg-config libssl-dev cmake g++ curl protobuf-compiler && \
-    rm -rf /var/lib/apt/lists/* && \
-    cargo install cargo-chef --locked
-WORKDIR /app
+# syntax=docker/dockerfile:1.7
+# franzoxide worker image: the `franzoxide` binary (built-in FileStream and
+# S3 sink connectors) plus `franzoxide-s3-sink` for out of process use.
 
-FROM chef AS planner
+FROM rust:1-bookworm AS build
+COPY docker/with-ca.sh /usr/local/bin/with-ca
+RUN --mount=type=secret,id=ca,mode=0444 \
+    with-ca sh -c 'apt-get update && apt-get install -y --no-install-recommends cmake && rm -rf /var/lib/apt/lists/*'
+WORKDIR /src
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+# Use the image's toolchain rather than downloading the pinned components.
+RUN rm -f rust-toolchain.toml
+RUN --mount=type=secret,id=ca,mode=0444 \
+    --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    with-ca cargo build --release --locked -p franzoxide-runtime -p franzoxide-s3-sink \
+    && mkdir -p /out \
+    && cp target/release/franzoxide target/release/franzoxide-s3-sink /out/
 
-FROM chef AS builder
-WORKDIR /app
-COPY --from=planner /app/recipe.json recipe.json
-# Build dependencies - this is the caching Docker layer!
-RUN cargo chef cook --release --recipe-path recipe.json
-
-# Build application
-COPY . .
-RUN cargo build --release
-
-# Create a smaller runtime image
-FROM debian:bullseye-slim
-
-WORKDIR /app
-
-# Install runtime dependencies
-RUN apt-get update && \
-    apt-get install -y libssl1.1 ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
-
-# Copy the binary from the builder stage
-COPY --from=builder /app/target/release/rust-connect /app/rust-connect
-COPY --from=builder /app/config /app/config
-
-# Set the entrypoint
-ENTRYPOINT ["/app/rust-connect"]
+FROM debian:bookworm-slim
+COPY docker/with-ca.sh /usr/local/bin/with-ca
+RUN --mount=type=secret,id=ca,mode=0444 \
+    with-ca sh -c 'apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 curl && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99ca' \
+    && useradd --system --uid 1000 --home-dir /var/lib/franzoxide --create-home franzoxide
+COPY --from=build /out/ /usr/local/bin/
+COPY docker/worker.properties /etc/franzoxide/worker.properties
+USER franzoxide
+WORKDIR /var/lib/franzoxide
+EXPOSE 8083
+# Settings come from worker.properties, overridden by CONNECT_* variables
+# (CONNECT_BOOTSTRAP_SERVERS, CONNECT_GROUP_ID...), like the Confluent images.
+ENTRYPOINT ["franzoxide"]
+CMD ["distributed", "/etc/franzoxide/worker.properties"]

@@ -35,6 +35,7 @@ flate2 = "1"
 url = "2"
 
 [dev-dependencies]
+reqwest.workspace = true
 futures.workspace = true
 tokio.workspace = true
 bytes.workspace = true
