@@ -23,7 +23,7 @@ x-worker: &worker
     AWS_REGION: us-east-1
     RUST_LOG: info
   healthcheck:
-    test: ["CMD", "curl", "-fsS", "http://localhost:8083/"]
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/"]
     interval: 2s
     retries: 30
 
@@ -63,7 +63,7 @@ services:
       SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:9092
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8081/subjects"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/subjects"]
       interval: 3s
       retries: 40
 
@@ -75,7 +75,7 @@ services:
     volumes:
       - ./docker/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8333/healthz >/dev/null 2>&1 || wget -qO- http://localhost:8333/status >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/healthz >/dev/null 2>&1 || wget -qO- http://127.0.0.1:8333/status >/dev/null 2>&1"]
       interval: 3s
       retries: 40
 
