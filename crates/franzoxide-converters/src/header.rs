@@ -1,7 +1,6 @@
 //! `org.apache.kafka.connect.storage.SimpleHeaderConverter`.
 
-use franzoxide_connect_data::json::value_to_json;
-use franzoxide_connect_data::{Schema, SchemaRef, Value};
+use franzoxide_connect_data::{SchemaRef, Value, values};
 
 use crate::{ConverterError, HeaderConverter, Result, SchemaAndValue};
 
@@ -14,42 +13,13 @@ pub struct SimpleHeaderConverter;
 impl SimpleHeaderConverter {
     /// `Values.parseString` (scalar subset).
     pub fn parse_string(s: &str) -> SchemaAndValue {
-        if s.is_empty() {
-            return SchemaAndValue::new(Some(Schema::string()), Value::String(String::new()));
-        }
-        let t = s.trim();
-        if t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("false") {
-            return SchemaAndValue::new(
-                Some(Schema::boolean()),
-                Value::Boolean(t.eq_ignore_ascii_case("true")),
-            );
-        }
-        if let Ok(i) = t.parse::<i64>() {
-            return if let Ok(v) = i8::try_from(i) {
-                SchemaAndValue::new(Some(Schema::int8()), Value::Int8(v))
-            } else if let Ok(v) = i16::try_from(i) {
-                SchemaAndValue::new(Some(Schema::int16()), Value::Int16(v))
-            } else if let Ok(v) = i32::try_from(i) {
-                SchemaAndValue::new(Some(Schema::int32()), Value::Int32(v))
-            } else {
-                SchemaAndValue::new(Some(Schema::int64()), Value::Int64(i))
-            };
-        }
-        if t.contains(['.', 'e', 'E'])
-            && let Ok(f) = t.parse::<f64>()
-            && f.is_finite()
-        {
-            return SchemaAndValue::new(Some(Schema::float64()), Value::Float64(f));
-        }
-        SchemaAndValue::new(Some(Schema::string()), Value::String(s.to_owned()))
+        let (schema, value) = values::parse_string(s);
+        SchemaAndValue::new(Some(schema), value)
     }
 
     /// `Values.convertToString`.
     pub fn to_string_value(value: &Value) -> String {
-        match value {
-            Value::Array(_) | Value::Map(_) | Value::Struct(_) => value_to_json(value).to_string(),
-            other => other.to_string(),
-        }
+        values::convert_to_string(value)
     }
 }
 

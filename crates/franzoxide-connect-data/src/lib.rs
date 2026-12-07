@@ -11,6 +11,7 @@ mod proto;
 mod record;
 mod schema;
 mod value;
+pub mod values;
 
 pub use error::DataError;
 pub use proto::{record_from_proto, record_to_proto, schema_from_proto, schema_to_proto};
