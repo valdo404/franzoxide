@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0
+
+Franzoxide resembles Kafka Connect, but the resemblance is incidental: Kafka
+is one backbone, and NATS JetStream, Redis Streams, Pulsar and RabbitMQ
+Streams are meant to be handled exactly the same way.
+
+### Backbones
+- `franzoxide-backbone`: the traits the runtime runs on (`TopicLog` for the internal logs, `GroupClient` for the group of workers, `StreamConsumer` and `StreamProducer` for sink and source tasks, `Backbone` to create them), and an in-memory backbone (topics, consumer groups, worker groups, transactions).
+- `franzoxide-kafka`: the Kafka backbone (compacted topics, Kafka group protocol, librdkafka consumers and producers, transactions), moved out of the runtime, which no longer depends on rdkafka.
+- `franzoxide.backbone` (`backbone.kind` in TOML) selects `kafka` (default) or `memory`.
+- `ConnectRecord` and the plugin protocol name the record position `partition` and `offset` (formerly `kafka_partition` and `kafka_offset`; same protobuf field numbers).
+
+### Configuration
+- A configuration model of its own (`franzoxide_config::model`): worker (backbone and clients, group, internal logs, REST, default converters, plugins) and connectors (class, tasks, input, converters, transforms, error policy, client overrides, properties).
+- Kafka Connect is one source of it (`franzoxide_config::connect`: worker properties, `CONNECT_*` variables, REST JSON and `.properties` connectors); the Franzoxide TOML file is another (`franzoxide_config::native`), with a worker and its connectors.
+- `franzoxide distributed|standalone|plugins` take a `.toml` file or Kafka Connect properties; connectors declared in the worker file are created at start.
+
 ## 0.7.0
 
 ### Connectors

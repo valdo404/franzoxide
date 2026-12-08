@@ -1,6 +1,6 @@
 [package]
 name = "franzoxide-config"
-description = "Kafka Connect compatible configuration (worker.properties, connector configs, config providers)"
+description = "Franzoxide configuration model, with Kafka Connect properties and Franzoxide TOML files as sources"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 regex.workspace = true
+toml = "0.9"
+humantime = "2"
 
 [dev-dependencies]
 tempfile.workspace = true

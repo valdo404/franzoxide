@@ -219,7 +219,7 @@ impl Worker {
             .connectors
             .get_mut(name)
             .ok_or_else(|| format!("connector {name} is not running here"))?;
-        let max = ConnectorConfig::parse(local.config.clone())
+        let max = ConnectorConfig::from_connect(local.config.clone())
             .map(|c| c.tasks_max)
             .unwrap_or(1);
         let handle = local

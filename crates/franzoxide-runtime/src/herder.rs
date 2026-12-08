@@ -656,7 +656,7 @@ async fn validate(
             .validate(resolved.class(), config)
             .await
             .map_err(|e| HerderError::BadRequest(e.message))?;
-        if let Err(e) = ConnectorConfig::parse(config.clone()) {
+        if let Err(e) = ConnectorConfig::from_connect(config.clone()) {
             values.push(ConfigValue {
                 name: "connector".into(),
                 value: None,

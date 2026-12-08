@@ -10,6 +10,7 @@ use franzoxide_backbone::{
     ConsumerSpec, OutgoingRecord, ProducerSpec, Rebalance, Record, StreamConsumer, StreamProducer,
     Subscription,
 };
+use franzoxide_config::Input;
 use franzoxide_connect_data::{ConnectRecord, TopicPartition};
 use franzoxide_plugin_sdk::SinkContextActions;
 use franzoxide_plugin_sdk::host::SinkTaskHandle;
@@ -60,9 +61,12 @@ pub(crate) async fn run(
 
 impl Runner {
     async fn start(ctx: TaskContext) -> Result<Self, StartError> {
-        let subscription = match (&ctx.config.topics_regex, ctx.config.topics.as_slice()) {
-            (Some(re), _) => Subscription::Pattern(re.clone()),
-            (None, topics) => Subscription::Topics(topics.to_vec()),
+        let subscription = match &ctx.config.input {
+            Some(Input::Pattern(re)) => Subscription::Pattern(re.clone()),
+            Some(Input::Topics(topics)) => Subscription::Topics(topics.clone()),
+            None => {
+                return Err(Box::new((ctx, "a sink connector needs topics".to_owned())));
+            }
         };
         let spec = ConsumerSpec {
             group: format!("connect-{}", ctx.connector()),
@@ -74,7 +78,7 @@ impl Runner {
             Ok(c) => c,
             Err(e) => return Err(Box::new((ctx, format!("cannot create consumer: {e}")))),
         };
-        let dlq = match &ctx.config.dlq_topic {
+        let dlq = match &ctx.config.errors.dead_letter {
             Some(_) => {
                 let spec = ProducerSpec {
                     client_id: format!("connector-dlq-producer-{}", ctx.spec.id),
@@ -356,11 +360,12 @@ async fn convert(ctx: &TaskContext, m: &Record) -> Result<Option<ConnectRecord>,
 
 /// Sends the original record to the dead letter queue, if configured.
 async fn dead_letter(ctx: &TaskContext, dlq: Option<&dyn StreamProducer>, m: &Record, error: &str) {
-    let (Some(producer), Some(topic)) = (dlq, &ctx.config.dlq_topic) else {
+    let (Some(producer), Some(queue)) = (dlq, &ctx.config.errors.dead_letter) else {
         return;
     };
+    let topic = &queue.topic;
     let mut headers = m.headers.clone();
-    if ctx.config.dlq_context_headers_enable {
+    if queue.context_headers {
         let ctx_headers = [
             ("__connect.errors.topic", m.topic.clone()),
             ("__connect.errors.partition", m.partition.to_string()),

@@ -116,6 +116,44 @@ A worker runs every connector behind the same plugin protocol:
 The converters and SMTs always run in the worker, so plugins receive
 structured Connect data (schema and value), not bytes.
 
+## Configuration
+
+Workers and connectors are described by a model of their own
+([`franzoxide-config`](crates/franzoxide-config)): backbone, group of
+workers, internal logs, REST, default converters, plugins; and for each
+connector its class, tasks, input, converters, transforms, error policy and
+properties. Kafka Connect is one source of that model, the Franzoxide TOML
+file another:
+
+| Source | Worker | Connectors |
+|---|---|---|
+| Franzoxide | `worker.toml` | `[[connectors]]` of a `.toml` file |
+| Kafka Connect | `connect-distributed.properties`, `connect-standalone.properties`, `CONNECT_*` variables | REST JSON, `.properties` files |
+
+```toml
+[backbone]
+kind = "kafka"
+settings = { "bootstrap.servers" = "kafka:9092" }
+
+[group]
+id = "franzoxide"
+
+[[connectors]]
+name = "orders-to-s3"
+class = "io.confluent.connect.s3.S3SinkConnector"
+topics = ["orders"]
+properties = { "s3.bucket.name" = "orders", "flush.size" = 1000 }
+```
+
+```bash
+franzoxide distributed worker.toml
+franzoxide standalone connect-standalone.properties orders-s3.properties
+```
+
+Connectors are stored in the configs log, and given to connector plugins, in
+the flat Kafka Connect form (`connector.class`, `tasks.max`, `topics`...), so
+a cluster can still move between Kafka Connect and Franzoxide.
+
 ## Running with Docker
 
 ### The compose stack

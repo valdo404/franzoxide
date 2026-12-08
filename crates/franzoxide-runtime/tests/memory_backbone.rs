@@ -38,42 +38,66 @@ async fn eventually(what: &str, mut check: impl FnMut() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
+/// A worker from Kafka Connect properties.
 #[tokio::test]
 async fn file_to_topic_to_file() {
-    run("disabled").await;
+    let worker = WorkerConfig::from_connect(
+        map(&[
+            ("franzoxide.backbone", "memory"),
+            ("group.id", "workers"),
+            ("config.storage.topic", "configs"),
+            ("offset.storage.topic", "offsets"),
+            ("status.storage.topic", "status"),
+            (
+                "key.converter",
+                "org.apache.kafka.connect.storage.StringConverter",
+            ),
+            (
+                "value.converter",
+                "org.apache.kafka.connect.storage.StringConverter",
+            ),
+            ("offset.flush.interval.ms", "100"),
+        ]),
+        WorkerMode::Distributed,
+    )
+    .unwrap();
+    run(worker).await;
 }
 
+/// A worker from a Franzoxide TOML file, without any Kafka Connect key,
+/// with exactly-once sources.
 #[tokio::test]
 async fn file_to_topic_to_file_exactly_once() {
-    run("enabled").await;
+    let (worker, _) = franzoxide_config::native::from_str(
+        r#"
+        exactly_once_source = "enabled"
+        offset_flush_interval = "100ms"
+
+        [backbone]
+        kind = "memory"
+
+        [group]
+        id = "workers"
+
+        [storage]
+        configs = { name = "configs" }
+        offsets = { name = "offsets", partitions = 1 }
+        status = { name = "status" }
+
+        [converters]
+        key = { class = "org.apache.kafka.connect.storage.StringConverter" }
+        value = { class = "org.apache.kafka.connect.storage.StringConverter" }
+        "#,
+        WorkerMode::Distributed,
+    )
+    .unwrap();
+    run(worker).await;
 }
 
-async fn run(exactly_once: &str) {
+async fn run(worker: WorkerConfig) {
     let backbone = MemoryBackbone::new();
-    let worker = Arc::new(
-        WorkerConfig::from_map(
-            map(&[
-                ("franzoxide.backbone", "memory"),
-                ("group.id", "workers"),
-                ("config.storage.topic", "configs"),
-                ("offset.storage.topic", "offsets"),
-                ("status.storage.topic", "status"),
-                (
-                    "key.converter",
-                    "org.apache.kafka.connect.storage.StringConverter",
-                ),
-                (
-                    "value.converter",
-                    "org.apache.kafka.connect.storage.StringConverter",
-                ),
-                ("offset.flush.interval.ms", "100"),
-                ("exactly.once.source.support", exactly_once),
-            ]),
-            WorkerMode::Distributed,
-        )
-        .unwrap(),
-    );
-    assert_eq!(worker.backbone, "memory");
+    let worker = Arc::new(worker);
+    assert_eq!(worker.backbone.kind, "memory");
     let group = backbone
         .group_member(&GroupSpec {
             group_id: "workers".into(),

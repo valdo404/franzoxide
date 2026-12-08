@@ -34,21 +34,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Joins a Connect cluster (`connect-distributed.properties`).
+    /// Joins a group of workers.
     Distributed {
-        /// Worker properties file.
+        /// Worker configuration: a Franzoxide `.toml` file, or a Kafka
+        /// Connect `connect-distributed.properties` file.
         worker: PathBuf,
     },
-    /// Runs connectors from properties or JSON files on a single worker.
+    /// Runs connectors on a single worker.
     Standalone {
-        /// Worker properties file.
+        /// Worker configuration: a Franzoxide `.toml` file, or a Kafka
+        /// Connect `connect-standalone.properties` file.
         worker: PathBuf,
-        /// Connector configuration files.
+        /// Connector files: Franzoxide `.toml`, or Kafka Connect `.json` or
+        /// `.properties`.
         connectors: Vec<PathBuf>,
     },
     /// Lists the connector plugins this worker can load.
     Plugins {
-        /// Worker properties file (for `franzoxide.plugins.grpc`).
+        /// Worker configuration (for the plugin path and gRPC plugins).
         worker: Option<PathBuf>,
     },
 }
@@ -58,25 +61,24 @@ async fn main() -> Result<()> {
     init_tracing();
     match Cli::parse().command {
         Command::Distributed { worker } => {
-            let worker = WorkerConfig::load(&worker, WorkerMode::Distributed)
+            let (worker, defs) = WorkerConfig::load(&worker, WorkerMode::Distributed)
                 .with_context(|| format!("cannot load {}", worker.display()))?;
-            run(worker, Vec::new()).await
+            run(worker, defs).await
         }
         Command::Standalone { worker, connectors } => {
-            let worker = WorkerConfig::load(&worker, WorkerMode::Standalone)
+            let (worker, mut defs) = WorkerConfig::load(&worker, WorkerMode::Standalone)
                 .with_context(|| format!("cannot load {}", worker.display()))?;
-            let defs = connectors
-                .iter()
-                .map(|p| {
-                    ConnectorDefinition::load(p)
-                        .with_context(|| format!("cannot load {}", p.display()))
-                })
-                .collect::<Result<Vec<_>>>()?;
+            for p in &connectors {
+                defs.extend(
+                    ConnectorDefinition::load_all(p)
+                        .with_context(|| format!("cannot load {}", p.display()))?,
+                );
+            }
             run(worker, defs).await
         }
         Command::Plugins { worker } => {
             let worker = worker
-                .map(|w| WorkerConfig::load(&w, WorkerMode::Distributed))
+                .map(|w| WorkerConfig::load(&w, WorkerMode::Distributed).map(|(w, _)| w))
                 .transpose()?;
             let registry = registry(worker.as_ref()).await?;
             println!("{}", serde_json::to_string_pretty(&registry.list())?);
@@ -99,7 +101,7 @@ fn init_tracing() {
 /// The `franzoxide-jvm` binary: `franzoxide.jvm.command`, else next to this
 /// binary, else on the `PATH`.
 fn jvm_command(worker: &WorkerConfig) -> PathBuf {
-    if let Some(c) = &worker.jvm_command {
+    if let Some(c) = &worker.plugins.jvm.command {
         return PathBuf::from(c);
     }
     std::env::current_exe()
@@ -113,24 +115,24 @@ fn jvm_command(worker: &WorkerConfig) -> PathBuf {
 /// process. A failure is logged, as the Kafka Connect worker logs plugins it
 /// cannot load.
 async fn jvm_plugin(worker: &WorkerConfig) -> Option<GrpcPlugin> {
-    if worker.plugin_path.is_empty() || !worker.jvm_enabled {
+    if worker.plugins.path.is_empty() || !worker.plugins.jvm.enabled {
         return None;
     }
     let command = jvm_command(worker);
     let mut env = Vec::new();
-    if let Some(home) = &worker.jvm_home {
+    if let Some(home) = &worker.plugins.jvm.home {
         env.push(("FRANZOXIDE_JVM_HOME".to_owned(), home.clone()));
     }
-    if !worker.jvm_options.is_empty() {
+    if !worker.plugins.jvm.options.is_empty() {
         env.push((
             "FRANZOXIDE_JVM_OPTIONS".to_owned(),
-            worker.jvm_options.join(" "),
+            worker.plugins.jvm.options.join(" "),
         ));
     }
-    match GrpcPlugin::spawn_with_env(&command, &worker.plugin_path, &env).await {
+    match GrpcPlugin::spawn_with_env(&command, &worker.plugins.path, &env).await {
         Ok(plugin) => {
             tracing::info!(
-                plugin_path = %worker.plugin_path.join(","),
+                plugin_path = %worker.plugins.path.join(","),
                 connectors = plugin.descriptors().len(),
                 "loaded the connectors of plugin.path"
             );
@@ -139,7 +141,7 @@ async fn jvm_plugin(worker: &WorkerConfig) -> Option<GrpcPlugin> {
         Err(e) => {
             tracing::error!(
                 command = %command.display(),
-                plugin_path = %worker.plugin_path.join(","),
+                plugin_path = %worker.plugins.path.join(","),
                 "cannot load the connectors of plugin.path: {}",
                 e.message
             );
@@ -159,7 +161,7 @@ async fn registry(worker: Option<&WorkerConfig>) -> Result<PluginRegistry> {
         registry.add(Arc::new(plugin));
     }
     for address in worker
-        .map(|w| w.grpc_plugins.as_slice())
+        .map(|w| w.plugins.grpc.as_slice())
         .unwrap_or_default()
     {
         let parsed = PluginAddress::parse(address).map_err(|e| anyhow::anyhow!(e.message))?;
@@ -174,7 +176,7 @@ async fn registry(worker: Option<&WorkerConfig>) -> Result<PluginRegistry> {
 
 /// The message system of `franzoxide.backbone`.
 fn backbone(worker: &WorkerConfig) -> Result<Arc<dyn Backbone>> {
-    match worker.backbone.as_str() {
+    match worker.backbone.kind.as_str() {
         "kafka" => Ok(Arc::new(KafkaBackbone::new(
             worker.client_config("admin"),
             worker.client_config("producer"),
@@ -211,7 +213,7 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
         .await
         .with_context(|| format!("cannot reach the {} backbone", backbone.name()))?;
     let url = worker.advertised_url();
-    let worker_id = worker.worker_id_override.clone().unwrap_or_else(|| {
+    let worker_id = worker.worker_id.clone().unwrap_or_else(|| {
         url.trim_end_matches('/')
             .split_once("://")
             .map_or(url.clone(), |(_, h)| h.to_string())
@@ -222,35 +224,38 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
     let (group, configs, statuses): (Box<dyn GroupClient>, _, _) = match worker.mode {
         WorkerMode::Distributed => {
             let group = backbone.group_member(&GroupSpec {
-                group_id: worker.group_id.clone(),
+                group_id: worker.group.id.clone(),
                 client_id: worker
+                    .group
                     .client_id
                     .clone()
                     .unwrap_or_else(|| format!("franzoxide-{worker_id}")),
-                session_timeout: worker.session_timeout,
-                rebalance_timeout: worker.rebalance_timeout,
+                session_timeout: worker.group.session_timeout,
+                rebalance_timeout: worker.group.rebalance_timeout,
                 protocol_type: PROTOCOL_TYPE.to_owned(),
                 protocol: EAGER_PROTOCOL.to_owned(),
             })?;
             let configs = open_log(
                 backbone.as_ref(),
-                &worker.config_storage_topic,
-                1,
-                worker.config_storage_replication_factor,
+                &worker.storage.configs.name,
+                worker.storage.configs.partitions,
+                worker.storage.configs.replication,
             )
             .await?;
             let statuses = open_log(
                 backbone.as_ref(),
-                &worker.status_storage_topic,
-                worker.status_storage_partitions,
-                worker.status_storage_replication_factor,
+                &worker.storage.status.name,
+                worker.storage.status.partitions,
+                worker.storage.status.replication,
             )
             .await?;
             (group, configs, statuses)
         }
         WorkerMode::Standalone => {
-            let coordinator =
-                MemoryCoordinator::new(worker.session_timeout, worker.rebalance_timeout);
+            let coordinator = MemoryCoordinator::new(
+                worker.group.session_timeout,
+                worker.group.rebalance_timeout,
+            );
             (
                 Box::new(coordinator.client()) as Box<dyn GroupClient>,
                 Arc::new(MemoryLog::new("connect-configs", 1)) as Arc<dyn TopicLog>,
@@ -264,7 +269,7 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
             worker_id,
             url,
             cluster_id: cluster,
-            heartbeat_interval: worker.heartbeat_interval,
+            heartbeat_interval: worker.group.heartbeat_interval,
             refresh_interval: Duration::from_millis(500),
         },
         group,
@@ -326,7 +331,8 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
     Ok(())
 }
 
-/// Standalone mode: creates or updates the connectors given on the command line.
+/// Creates or updates the connectors of the command line and of the worker
+/// configuration file.
 async fn submit(handle: HerderHandle, connectors: Vec<ConnectorDefinition>) {
     for def in connectors {
         let mut attempt = 0;

@@ -244,7 +244,7 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        let cc = ConnectorConfig::parse(cfg).unwrap();
+        let cc = ConnectorConfig::from_connect(cfg).unwrap();
         let chain = TransformChain::from_specs(&cc.transforms).unwrap();
         let out = chain
             .apply(ConnectRecord::new("orders-eu", Value::from("x")))

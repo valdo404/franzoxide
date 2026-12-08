@@ -103,13 +103,13 @@ impl Runner {
             };
         }
         let worker = ctx.worker.clone();
-        let offsets_topic = worker.offset_storage_topic.clone();
+        let offsets_topic = worker.storage.offsets.name.clone();
         let log = tri!(
             ctx.backbone
                 .open_log(&LogSpec {
                     topic: offsets_topic.clone(),
-                    partitions: worker.offset_storage_partitions,
-                    replication: worker.offset_storage_replication_factor,
+                    partitions: worker.storage.offsets.partitions,
+                    replication: worker.storage.offsets.replication,
                 })
                 .await,
             "cannot open the offsets log"
@@ -119,7 +119,7 @@ impl Runner {
         tri!(offsets.refresh().await, "cannot read source offsets");
 
         tracing::debug!(task = %ctx.spec.id, "source offsets read");
-        let transactional = worker.exactly_once_source_support == ExactlyOnceSourceSupport::Enabled;
+        let transactional = worker.exactly_once_source == ExactlyOnceSourceSupport::Enabled;
         let spec = ProducerSpec {
             client_id: format!("connector-producer-{}", ctx.spec.id),
             settings: ctx.client("producer"),
@@ -127,7 +127,7 @@ impl Runner {
             transactional_id: transactional.then(|| {
                 format!(
                     "{}-{}-{}",
-                    worker.group_id,
+                    worker.group.id,
                     ctx.connector(),
                     ctx.spec.id.task
                 )

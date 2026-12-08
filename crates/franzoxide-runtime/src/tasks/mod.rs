@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use franzoxide_backbone::{Backbone, RawHeaders};
-use franzoxide_config::{ConfigMap, ConnectorConfig, ErrorTolerance, WorkerConfig};
+use franzoxide_config::{ComponentSpec, ConfigMap, ConnectorConfig, ErrorTolerance, WorkerConfig};
 use franzoxide_connect_data::{ConnectRecord, Headers, SchemaRef, Value};
 use franzoxide_converters::{
     Converter, HeaderConverter, create_converter, create_header_converter,
@@ -110,41 +110,20 @@ impl TaskContext {
         spec: TaskSpec,
         reporter: StatusReporter,
     ) -> Result<Self, String> {
-        let config =
-            ConnectorConfig::parse(spec.connector_config.clone()).map_err(|e| e.to_string())?;
-        let converter =
-            |which: &str, connector_class: Option<&String>, worker_class: &str, is_key: bool| {
-                let class = connector_class.map(String::as_str).unwrap_or(worker_class);
-                let settings = worker
-                    .raw
-                    .with_prefix(&format!("{which}.converter."))
-                    .merged(&config.converter_config(which));
-                create_converter(class, &settings, is_key).map_err(|e| e.to_string())
-            };
-        let key = converter(
-            "key",
-            config.key_converter.as_ref(),
-            &worker.key_converter,
-            true,
-        )?;
-        let value = converter(
-            "value",
-            config.value_converter.as_ref(),
-            &worker.value_converter,
-            false,
-        )?;
-        let header_class = config
-            .header_converter
-            .clone()
-            .unwrap_or_else(|| worker.header_converter.clone());
-        let header = create_header_converter(
-            &header_class,
-            &worker
-                .raw
-                .with_prefix("header.converter.")
-                .merged(&config.converter_config("header")),
-        )
-        .map_err(|e| e.to_string())?;
+        let config = ConnectorConfig::from_connect(spec.connector_config.clone())
+            .map_err(|e| e.to_string())?;
+        // The connector's converter and settings over the worker's.
+        let resolve = |which: &str, defaults: &ComponentSpec| {
+            let own = config.converters.get(which);
+            let class = own.class.clone().unwrap_or_else(|| defaults.class.clone());
+            (class, defaults.config.merged(&own.config))
+        };
+        let (class, settings) = resolve("key", &worker.converters.key);
+        let key = create_converter(&class, &settings, true).map_err(|e| e.to_string())?;
+        let (class, settings) = resolve("value", &worker.converters.value);
+        let value = create_converter(&class, &settings, false).map_err(|e| e.to_string())?;
+        let (class, settings) = resolve("header", &worker.converters.header);
+        let header = create_header_converter(&class, &settings).map_err(|e| e.to_string())?;
         let transforms =
             TransformChain::from_specs(&config.transforms).map_err(|e| e.to_string())?;
         Ok(TaskContext {
@@ -179,11 +158,11 @@ impl TaskContext {
             .task(&self.spec.id, ConnectorState::Failed, Some(trace));
     }
 
-    /// `errors.tolerance=all`: log and skip; `none`: fail.
+    /// Tolerance `all`: log and skip; `none`: fail.
     pub fn tolerate(&self, stage: &str, error: &str) -> bool {
-        match self.config.errors_tolerance {
+        match self.config.errors.tolerance {
             ErrorTolerance::All => {
-                if self.config.errors_log_enable {
+                if self.config.errors.log {
                     tracing::warn!(task = %self.spec.id, stage, "skipping record: {error}");
                 }
                 true
@@ -192,7 +171,7 @@ impl TaskContext {
         }
     }
 
-    /// Client settings: worker `<kind>.*` then connector `<kind>.override.*`.
+    /// Backbone client settings: the worker's, then the connector's overrides.
     pub fn client(&self, kind: &str) -> ConfigMap {
         self.worker
             .client_config(kind)
