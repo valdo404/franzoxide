@@ -104,12 +104,12 @@ async fn filestream_connectors_over_jni() {
     s.put("name", "bob").unwrap();
     let mut first = ConnectRecord::new("orders", Value::String("alice".into()));
     first.value_schema = Some(Schema::string());
-    first.kafka_partition = Some(0);
-    first.kafka_offset = 0;
+    first.partition = Some(0);
+    first.offset = 0;
     let mut second = ConnectRecord::new("orders", Value::Struct(s));
     second.value_schema = Some(schema);
-    second.kafka_partition = Some(0);
-    second.kafka_offset = 1;
+    second.partition = Some(0);
+    second.offset = 1;
 
     let mut task = plugin.sink_task().await.unwrap();
     task.start(SINK, "file-sink", 0, &tasks[0]).await.unwrap();

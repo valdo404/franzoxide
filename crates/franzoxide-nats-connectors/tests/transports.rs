@@ -39,8 +39,8 @@ fn record(value: &str, offset: i64) -> ConnectRecord {
     let mut r = ConnectRecord::new("orders", Value::String(value.into()));
     r.value_schema = Some(Schema::string());
     r.key = Value::String("eu".into());
-    r.kafka_partition = Some(0);
-    r.kafka_offset = offset;
+    r.partition = Some(0);
+    r.offset = offset;
     r.headers.add(
         "trace",
         Some(Schema::string()),

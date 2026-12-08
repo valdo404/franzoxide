@@ -161,7 +161,7 @@ impl SinkTask for ClickHouseSinkTask {
                 .entry((
                     config.table_for(&r.topic),
                     r.topic.clone(),
-                    r.kafka_partition.unwrap_or_default(),
+                    r.partition.unwrap_or_default(),
                 ))
                 .or_default()
                 .push(r);
@@ -175,8 +175,8 @@ impl SinkTask for ClickHouseSinkTask {
             }
             let token = format!(
                 "{topic}-{partition}-{}-{}",
-                group[0].kafka_offset,
-                group[group.len() - 1].kafka_offset
+                group[0].offset,
+                group[group.len() - 1].offset
             );
             self.insert(&table, &token, rows).await?;
         }

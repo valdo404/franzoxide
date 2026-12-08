@@ -42,8 +42,8 @@ async fn write(backend: Backend, mut config: ConfigMap, topics_dir: &str) {
         .map(|(i, v)| {
             let mut r = ConnectRecord::new("orders", Value::String((*v).into()));
             r.value_schema = Some(Schema::string());
-            r.kafka_partition = Some(0);
-            r.kafka_offset = i as i64;
+            r.partition = Some(0);
+            r.offset = i as i64;
             r
         })
         .collect();

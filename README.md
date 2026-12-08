@@ -1,12 +1,34 @@
 # Franzoxide
 
-A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
-(Kafka) and "oxide" (rust is iron oxide).
+A connector runtime written in Rust: sources and sinks run on a message
+system, with converters, transforms, offsets and a distributed group of
+workers. The name joins "Franz" (Kafka) and "oxide" (rust is iron oxide).
+
+Franzoxide looks like a Kafka Connect clone, and on Kafka it is one. The
+resemblance is incidental, though: Kafka is only the first **backbone**.
+The runtime goes through backbone traits (internal logs, group of workers,
+consumers and producers), so NATS JetStream, Redis Streams, Pulsar and
+RabbitMQ Streams can be handled exactly the same way, with the same
+connectors, converters, transforms and REST API.
+
+| Backbone | `franzoxide.backbone` | Status |
+|---|---|---|
+| Kafka | `kafka` (default) | available, wire-compatible with Kafka Connect |
+| In memory | `memory` | available: one process, nothing kept (tests, development) |
+| NATS JetStream | `nats` | planned |
+| Redis Streams | `redis` | planned |
+| Apache Pulsar | `pulsar` | planned |
+| RabbitMQ Streams | `rabbitmq` | planned |
+
+On Kafka:
 
 - **Drop-in for Kafka Connect**: reads `connect-distributed.properties`, uses
   the same internal topics and record formats (configs, offsets, status), so a
   cluster can be migrated in place with its connectors and source offsets.
 - **Same REST API** (subset) on `:8083`: `kcctl`, UIs and Terraform keep working.
+
+Whatever the backbone:
+
 - **Converters and SMTs in Rust**: JSON, String, ByteArray, numeric, and the
   Confluent Avro, JSON Schema and Protobuf converters with Schema Registry;
   the standard `org.apache.kafka.connect.transforms.*` and predicates.
@@ -30,13 +52,15 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
     deduplicated by offsets.
   - **FileStream** source and sink.
 - **NATS JetStream** source and sink, shipped as the `franzoxide-nats` gRPC
-  plugin: deduplicated publications, exactly once from a stream to Kafka.
+  plugin: deduplicated publications, exactly once from a stream to Kafka
+  (connectors to NATS, until NATS becomes a backbone of its own).
 - **Kafka Connect connector JARs**: with `plugin.path` set, the worker
   starts `franzoxide-jvm`, a Rust gRPC plugin server that embeds a JVM
   through JNI and runs the connectors of the JARs, isolated in their own
   process and class loaders.
-- **Distributed**: workers form a group through the Kafka group protocol;
-  source tasks can run exactly once (transactions, KIP-618 style).
+- **Distributed**: workers form a group through the backbone (the Kafka
+  group protocol on Kafka); source tasks can run exactly once where the
+  backbone has transactions (KIP-618 style on Kafka).
 
 ## Architecture
 
@@ -50,18 +74,20 @@ flowchart LR
         grpc["gRPC admin API"] --> herder
         herder["Herder<br/>group membership, assignment"]
         herder --> tasks["Task runners<br/>sink: consumer group connect-&lt;name&gt;<br/>source: producer, transactions"]
+        herder & tasks --> traits["Backbone traits<br/>TopicLog, GroupClient,<br/>StreamConsumer, StreamProducer"]
         tasks --> conv["Converters and SMTs<br/>JSON, Avro, Protobuf, JSON Schema"]
         conv --> host["Plugin host"]
         host --> native["Built-in connectors<br/>S3, GCS, Azure, Iceberg, BigQuery,<br/>JDBC, ClickHouse, FileStream"]
     end
 
-    subgraph kafka["Kafka"]
+    subgraph kafka["Backbone: Kafka (franzoxide-kafka)"]
         internal[("connect-configs<br/>connect-offsets<br/>connect-status")]
         topics[("data topics")]
     end
-
-    herder <-->|"Kafka Connect record formats"| internal
-    tasks <--> topics
+    traits <-->|"Kafka Connect record formats"| internal
+    traits <--> topics
+    traits -.->|"planned"| others["NATS JetStream, Redis Streams,<br/>Pulsar, RabbitMQ Streams"]
+    traits -.-> memory["in memory"]
     conv <-.-> sr["Schema Registry"]
 
     host -->|"gRPC over UDS"| nats["franzoxide-nats<br/>NATS JetStream connectors"]
@@ -72,6 +98,12 @@ flowchart LR
         bridge --> jars["Connector JARs of plugin.path<br/>one class loader per plugin"]
     end
 ```
+
+The herder and the task runners only see the backbone traits of
+[`franzoxide-backbone`](crates/franzoxide-backbone); a backbone implements
+them for one message system ([`franzoxide-kafka`](crates/franzoxide-kafka)
+for Kafka). The internal logs keep the Kafka Connect record formats on
+every backbone.
 
 A worker runs every connector behind the same plugin protocol:
 
@@ -506,7 +538,9 @@ bridge is built with Maven.
 
 | Crate | Role |
 |---|---|
-| [`franzoxide-runtime`](crates/franzoxide-runtime) | The `franzoxide` worker: herder, group membership, internal topics, task runners, REST and gRPC admin APIs |
+| [`franzoxide-runtime`](crates/franzoxide-runtime) | The `franzoxide` worker: herder, group membership, internal stores, task runners, REST and gRPC admin APIs |
+| [`franzoxide-backbone`](crates/franzoxide-backbone) | Backbone traits (internal logs, group of workers, consumers, producers) and the in-memory backbone |
+| [`franzoxide-kafka`](crates/franzoxide-kafka) | The Kafka backbone (rdkafka, Kafka group protocol) |
 | [`franzoxide-connect-data`](crates/franzoxide-connect-data) | Connect data model (Schema, Struct, records) |
 | [`franzoxide-config`](crates/franzoxide-config) | Properties, worker and connector configurations, config providers |
 | [`franzoxide-converters`](crates/franzoxide-converters) | Converters and Schema Registry client |

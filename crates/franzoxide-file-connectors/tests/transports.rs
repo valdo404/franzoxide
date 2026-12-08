@@ -149,8 +149,8 @@ async fn scenario(plugin: &dyn Plugin, dir: PathBuf) {
     let mut batch = records.clone();
     batch.extend(more);
     for (i, r) in batch.iter_mut().enumerate() {
-        r.kafka_partition = Some(0);
-        r.kafka_offset = i as i64;
+        r.partition = Some(0);
+        r.offset = i as i64;
     }
     sink.put(batch).await.unwrap();
     let offsets = BTreeMap::from([(tp.clone(), 4)]);

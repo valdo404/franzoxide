@@ -9,7 +9,7 @@ use serde_json::{Value as Json, json};
 
 use super::StoreResult;
 use super::config::ConnectorTaskId;
-use super::log::{LogPosition, TopicLog};
+use franzoxide_backbone::{LogPosition, TopicLog};
 
 const CONNECTOR_PREFIX: &str = "status-connector-";
 const TASK_PREFIX: &str = "status-task-";
@@ -179,7 +179,8 @@ impl StatusStore {
                 format!("{CONNECTOR_PREFIX}{name}").into_bytes(),
                 Some(status.to_json().to_string().into_bytes()),
             )
-            .await
+            .await?;
+        Ok(())
     }
 
     pub async fn put_task(&self, id: &ConnectorTaskId, status: &TaskStatus) -> StoreResult<()> {
@@ -188,7 +189,8 @@ impl StatusStore {
                 format!("{TASK_PREFIX}{}-{}", id.connector, id.task).into_bytes(),
                 Some(status.to_json().to_string().into_bytes()),
             )
-            .await
+            .await?;
+        Ok(())
     }
 
     /// Like `putSafe`: skipped when a newer generation from another worker

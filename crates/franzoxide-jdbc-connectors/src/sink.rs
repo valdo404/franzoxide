@@ -106,12 +106,12 @@ pub fn fields(config: &SinkConfig, record: &ConnectRecord) -> ConnectResult<Fiel
                 (
                     names[1].clone(),
                     Schema::int32(),
-                    Value::Int32(record.kafka_partition.unwrap_or_default()),
+                    Value::Int32(record.partition.unwrap_or_default()),
                 ),
                 (
                     names[2].clone(),
                     Schema::int64(),
-                    Value::Int64(record.kafka_offset),
+                    Value::Int64(record.offset),
                 ),
             ]
         }

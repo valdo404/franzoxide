@@ -1,71 +1,31 @@
 //! `WorkerSourceTask` / `ExactlyOnceWorkerSourceTask`: poll, transforms,
-//! conversion, produce; source offsets go to the offsets topic in the Kafka
-//! Connect format (in the producer transaction with exactly-once support).
+//! conversion, produce through the backbone; source offsets go to the
+//! offsets log in the Kafka Connect format (in the producer transaction
+//! with exactly-once support).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use franzoxide_backbone::{LogSpec, OutgoingRecord, ProducerSpec, StreamProducer};
 use franzoxide_config::ExactlyOnceSourceSupport;
 use franzoxide_connect_data::{ConnectRecord, Value};
 use franzoxide_plugin_sdk::RecordMetadata;
 use franzoxide_plugin_sdk::host::SourceTaskHandle;
-use rdkafka::error::{KafkaError, RDKafkaErrorCode};
-use rdkafka::message::{Header, OwnedHeaders};
-use rdkafka::producer::future_producer::Delivery;
-use rdkafka::producer::{DeliveryFuture, FutureProducer, FutureRecord, Producer};
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{RawHeaders, StartError, TaskContext, serialize, wait_started};
-use crate::kafka::{KafkaLog, client_config};
+use super::{StartError, TaskContext, serialize, wait_started};
 use crate::store::{OffsetStore, TargetState, offset_key, offset_value};
 
 const MAX_POLL: u32 = 2000;
 const IDLE_BACKOFF: Duration = Duration::from_millis(50);
-const SEND_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// A serialized record, ready to produce.
-struct Outgoing {
-    topic: String,
-    partition: Option<i32>,
-    key: Option<Vec<u8>>,
-    value: Option<Vec<u8>>,
-    timestamp: Option<i64>,
-    headers: RawHeaders,
-}
-
-impl Outgoing {
-    fn record(&self) -> FutureRecord<'_, [u8], [u8]> {
-        let mut headers = OwnedHeaders::new();
-        for (k, v) in &self.headers {
-            headers = headers.insert(Header {
-                key: k,
-                value: v.as_deref(),
-            });
-        }
-        let mut r = FutureRecord::to(&self.topic).headers(headers);
-        if let Some(p) = self.partition {
-            r = r.partition(p);
-        }
-        if let Some(k) = &self.key {
-            r = r.key(k.as_slice());
-        }
-        if let Some(v) = &self.value {
-            r = r.payload(v.as_slice());
-        }
-        if let Some(t) = self.timestamp {
-            r = r.timestamp(t);
-        }
-        r
-    }
-}
 
 struct Runner {
     ctx: TaskContext,
     task: Box<dyn SourceTaskHandle>,
-    producer: FutureProducer,
+    producer: Arc<dyn StreamProducer>,
     offsets: OffsetStore,
     offsets_topic: String,
     transactional: bool,
@@ -94,41 +54,11 @@ pub(crate) async fn run(
     runner.shutdown(result.is_ok()).await;
 }
 
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, rdkafka::error::KafkaError> + Send + 'static,
-) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
-}
-
-/// Enqueues a record, waiting while the producer queue is full.
-async fn enqueue(
-    producer: &FutureProducer,
-    record: FutureRecord<'_, [u8], [u8]>,
-) -> Result<DeliveryFuture, String> {
-    let mut record = record;
-    loop {
-        match producer.send_result(record) {
-            Ok(f) => return Ok(f),
-            Err((KafkaError::MessageProduction(RDKafkaErrorCode::QueueFull), r)) => {
-                record = r;
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            Err((e, _)) => return Err(e.to_string()),
-        }
-    }
-}
-
-async fn delivered(f: DeliveryFuture, what: &str) -> Result<Delivery, String> {
-    f.await
-        .map_err(|_| format!("{what}: delivery cancelled"))?
-        .map_err(|(e, _)| format!("{what}: {e}"))
-}
-
 /// Transforms and serializes a record; `None` when filtered out.
-async fn prepare(ctx: &TaskContext, record: ConnectRecord) -> Result<Option<Outgoing>, String> {
+async fn prepare(
+    ctx: &TaskContext,
+    record: ConnectRecord,
+) -> Result<Option<OutgoingRecord>, String> {
     let Some(record) = ctx.transforms.apply(record).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
@@ -149,10 +79,10 @@ async fn prepare(ctx: &TaskContext, record: ConnectRecord) -> Result<Option<Outg
         &record.value,
     )
     .await?;
-    let headers = ctx.headers_to_kafka(&record)?;
-    Ok(Some(Outgoing {
+    let headers = ctx.headers_to_raw(&record)?;
+    Ok(Some(OutgoingRecord {
         topic: record.topic,
-        partition: record.kafka_partition,
+        partition: record.partition,
         key,
         value,
         timestamp: record.timestamp,
@@ -160,7 +90,7 @@ async fn prepare(ctx: &TaskContext, record: ConnectRecord) -> Result<Option<Outg
     }))
 }
 
-type Batch = Vec<(Option<Outgoing>, Option<(Value, Value)>)>;
+type Batch = Vec<(Option<OutgoingRecord>, Option<(Value, Value)>)>;
 
 impl Runner {
     async fn start(ctx: TaskContext) -> Result<Self, StartError> {
@@ -175,45 +105,35 @@ impl Runner {
         let worker = ctx.worker.clone();
         let offsets_topic = worker.offset_storage_topic.clone();
         let log = tri!(
-            KafkaLog::open(
-                &worker.client_config("producer"),
-                &worker.client_config("consumer"),
-                &offsets_topic,
-            )
-            .await,
-            "cannot open the offsets topic"
+            ctx.backbone
+                .open_log(&LogSpec {
+                    topic: offsets_topic.clone(),
+                    partitions: worker.offset_storage_partitions,
+                    replication: worker.offset_storage_replication_factor,
+                })
+                .await,
+            "cannot open the offsets log"
         );
-        tracing::debug!(task = %ctx.spec.id, "offsets topic opened");
-        let mut offsets = OffsetStore::new(Arc::new(log));
+        tracing::debug!(task = %ctx.spec.id, "offsets log opened");
+        let mut offsets = OffsetStore::new(log);
         tri!(offsets.refresh().await, "cannot read source offsets");
 
         tracing::debug!(task = %ctx.spec.id, "source offsets read");
         let transactional = worker.exactly_once_source_support == ExactlyOnceSourceSupport::Enabled;
-        let mut cfg = client_config(&ctx.client("producer"));
-        cfg.set("client.id", format!("connector-producer-{}", ctx.spec.id))
-            .set("partitioner", "murmur2_random")
-            .set("acks", "all")
-            .set("enable.idempotence", "true");
-        if transactional {
+        let spec = ProducerSpec {
+            client_id: format!("connector-producer-{}", ctx.spec.id),
+            settings: ctx.client("producer"),
             // KIP-618: one transactional id per task, fencing zombies.
-            cfg.set(
-                "transactional.id",
+            transactional_id: transactional.then(|| {
                 format!(
                     "{}-{}-{}",
                     worker.group_id,
                     ctx.connector(),
                     ctx.spec.id.task
-                ),
-            );
-        }
-        let producer: FutureProducer = tri!(cfg.create(), "cannot create producer");
-        if transactional {
-            let p = producer.clone();
-            tri!(
-                blocking(move || p.init_transactions(SEND_TIMEOUT)).await,
-                "cannot initialize transactions"
-            );
-        }
+                )
+            }),
+        };
+        let producer = tri!(ctx.backbone.producer(&spec).await, "cannot create producer");
 
         let mut task = tri!(
             ctx.spec.connector.plugin.source_task().await,
@@ -311,25 +231,14 @@ impl Runner {
 
     /// At-least-once: produce, wait for acks, commit records, track offsets.
     async fn send(&mut self, batch: Batch) -> Result<(), String> {
-        let mut deliveries = Vec::with_capacity(batch.len());
-        for (out, _) in &batch {
-            deliveries.push(match out {
-                Some(out) => Some(enqueue(&self.producer, out.record()).await?),
-                None => None,
-            });
-        }
-        let mut metadata = Vec::new();
-        for ((out, source), delivery) in batch.into_iter().zip(deliveries) {
-            if let (Some(out), Some(delivery)) = (out, delivery) {
-                let d =
-                    delivered(delivery, &format!("failed to send record to {}", out.topic)).await?;
-                metadata.push(RecordMetadata {
-                    topic: out.topic,
-                    partition: d.partition,
-                    offset: d.offset,
-                    timestamp: out.timestamp,
-                });
-            }
+        let records: Vec<OutgoingRecord> = batch.iter().filter_map(|(o, _)| o.clone()).collect();
+        let deliveries = self
+            .producer
+            .send(&records)
+            .await
+            .map_err(|e| e.to_string())?;
+        let metadata = metadata(&records, &deliveries);
+        for (_, source) in batch {
             self.track(source);
         }
         if !metadata.is_empty() {
@@ -340,60 +249,41 @@ impl Runner {
 
     /// Exactly-once: one transaction per poll batch, offsets included.
     async fn send_transaction(&mut self, batch: Batch) -> Result<(), String> {
-        let p = self.producer.clone();
-        blocking(move || p.begin_transaction()).await?;
         let mut records = Vec::new();
         for (out, source) in batch {
             records.extend(out);
             self.track(source);
         }
-        let offsets: Vec<_> = std::mem::take(&mut self.pending).into_values().collect();
-        let producer = self.producer.clone();
         let connector = self.ctx.connector().to_string();
-        let offsets_topic = self.offsets_topic.clone();
-        let produce = async {
-            let mut deliveries = Vec::with_capacity(records.len());
-            for out in &records {
-                deliveries.push(enqueue(&producer, out.record()).await?);
-            }
-            let mut offset_deliveries = Vec::with_capacity(offsets.len());
-            for (partition, offset) in &offsets {
-                let key = offset_key(&connector, partition);
-                let value = offset_value(offset);
-                let mut r: FutureRecord<'_, [u8], [u8]> =
-                    FutureRecord::to(&offsets_topic).key(&key);
-                if let Some(v) = &value {
-                    r = r.payload(v);
-                }
-                offset_deliveries.push(enqueue(&producer, r).await?);
-            }
-            let mut metadata = Vec::with_capacity(records.len());
-            for (out, d) in records.iter().zip(deliveries) {
-                let d = delivered(d, &format!("failed to send record to {}", out.topic)).await?;
-                metadata.push(RecordMetadata {
-                    topic: out.topic.clone(),
-                    partition: d.partition,
-                    offset: d.offset,
-                    timestamp: out.timestamp,
-                });
-            }
-            for d in offset_deliveries {
-                delivered(d, "failed to write offsets").await?;
-            }
-            let p = producer.clone();
-            blocking(move || p.commit_transaction(SEND_TIMEOUT)).await?;
-            Ok::<_, String>(metadata)
+        let offsets = std::mem::take(&mut self.pending)
+            .into_values()
+            .map(|(partition, offset)| OutgoingRecord {
+                topic: self.offsets_topic.clone(),
+                key: Some(offset_key(&connector, &partition)),
+                value: offset_value(&offset),
+                ..Default::default()
+            });
+        let count = records.len();
+        records.extend(offsets);
+        self.producer
+            .begin_transaction()
+            .await
+            .map_err(|e| e.to_string())?;
+        let produced = async {
+            let deliveries = self.producer.send(&records).await?;
+            self.producer.commit_transaction().await?;
+            Ok::<_, franzoxide_backbone::BackboneError>(deliveries)
         };
-        match produce.await {
-            Ok(metadata) => {
+        match produced.await {
+            Ok(deliveries) => {
+                let metadata = metadata(&records[..count], &deliveries[..count]);
                 if !metadata.is_empty() {
                     self.task.commit(metadata).await.map_err(|e| e.message)?;
                 }
                 Ok(())
             }
             Err(e) => {
-                let p = self.producer.clone();
-                let _ = blocking(move || p.abort_transaction(SEND_TIMEOUT)).await;
+                let _ = self.producer.abort_transaction().await;
                 Err(format!("transaction aborted: {e}"))
             }
         }
@@ -423,7 +313,23 @@ impl Runner {
         if let Err(e) = self.task.stop().await {
             tracing::warn!(task = %self.ctx.spec.id, "error stopping task: {}", e.message);
         }
-        let p = self.producer.clone();
-        let _ = blocking(move || p.flush(Duration::from_secs(10))).await;
+        let _ = self.producer.flush(Duration::from_secs(10)).await;
     }
+}
+
+/// What the task learns of its written records (`commitRecord`).
+fn metadata(
+    records: &[OutgoingRecord],
+    deliveries: &[franzoxide_backbone::Delivered],
+) -> Vec<RecordMetadata> {
+    records
+        .iter()
+        .zip(deliveries)
+        .map(|(r, d)| RecordMetadata {
+            topic: r.topic.clone(),
+            partition: d.partition,
+            offset: d.offset,
+            timestamp: r.timestamp,
+        })
+        .collect()
 }

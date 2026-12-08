@@ -1989,6 +1989,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "franzoxide-backbone"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "franzoxide-config",
+ "franzoxide-connect-data",
+ "murmur2",
+ "regex",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "franzoxide-bigquery-sink"
 version = "0.7.0"
 dependencies = [
@@ -2153,6 +2169,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "franzoxide-kafka"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "franzoxide-backbone",
+ "franzoxide-config",
+ "franzoxide-connect-data",
+ "kafka-protocol",
+ "rdkafka",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "franzoxide-nats-connectors"
 version = "0.7.0"
 dependencies = [
@@ -2212,6 +2244,7 @@ dependencies = [
  "bytes",
  "chrono",
  "clap",
+ "franzoxide-backbone",
  "franzoxide-bigquery-sink",
  "franzoxide-clickhouse-sink",
  "franzoxide-config",
@@ -2220,15 +2253,13 @@ dependencies = [
  "franzoxide-file-connectors",
  "franzoxide-iceberg-sink",
  "franzoxide-jdbc-connectors",
+ "franzoxide-kafka",
  "franzoxide-plugin-sdk",
  "franzoxide-proto",
  "franzoxide-storage-sink",
  "franzoxide-transforms",
  "futures",
  "http-body-util",
- "kafka-protocol",
- "murmur2",
- "rdkafka",
  "reqwest 0.13.5",
  "serde",
  "serde_json",

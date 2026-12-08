@@ -17,8 +17,7 @@ use kafka_protocol::protocol::{Decodable, Encodable, HeaderVersion, Request, Str
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use super::protocol::{EAGER_PROTOCOL, PROTOCOL_TYPE};
-use super::{GroupClient, GroupError, GroupResult, JoinOutcome};
+use franzoxide_backbone::{GroupClient, GroupError, GroupResult, JoinOutcome};
 
 /// Connection settings of a [`KafkaGroupClient`].
 #[derive(Debug, Clone)]
@@ -29,6 +28,10 @@ pub struct KafkaGroupConfig {
     pub session_timeout: Duration,
     pub rebalance_timeout: Duration,
     pub request_timeout: Duration,
+    /// Protocol type and name (`connect` and `default` for the eager
+    /// Connect protocol).
+    pub protocol_type: String,
+    pub protocol: String,
 }
 
 /// Highest versions this client implements.
@@ -162,7 +165,7 @@ impl Connection {
     }
 }
 
-/// Member of a Connect group coordinated by a Kafka broker.
+/// Member of the group of workers, coordinated by a Kafka broker.
 pub struct KafkaGroupClient {
     config: KafkaGroupConfig,
     coordinator: Option<Connection>,
@@ -275,10 +278,10 @@ impl GroupClient for KafkaGroupClient {
                 .with_session_timeout_ms(self.config.session_timeout.as_millis() as i32)
                 .with_rebalance_timeout_ms(self.config.rebalance_timeout.as_millis() as i32)
                 .with_member_id(StrBytes::from_string(self.member_id.clone()))
-                .with_protocol_type(StrBytes::from_static_str(PROTOCOL_TYPE))
+                .with_protocol_type(StrBytes::from_string(self.config.protocol_type.clone()))
                 .with_protocols(vec![
                     JoinGroupRequestProtocol::default()
-                        .with_name(StrBytes::from_static_str(EAGER_PROTOCOL))
+                        .with_name(StrBytes::from_string(self.config.protocol.clone()))
                         .with_metadata(metadata.clone()),
                 ]);
             if let Ok(conn) = self.coordinator().await {
@@ -328,8 +331,10 @@ impl GroupClient for KafkaGroupClient {
             .with_group_id(self.group_id())
             .with_generation_id(generation)
             .with_member_id(StrBytes::from_string(self.member_id.clone()))
-            .with_protocol_type(Some(StrBytes::from_static_str(PROTOCOL_TYPE)))
-            .with_protocol_name(Some(StrBytes::from_static_str(EAGER_PROTOCOL)))
+            .with_protocol_type(Some(StrBytes::from_string(
+                self.config.protocol_type.clone(),
+            )))
+            .with_protocol_name(Some(StrBytes::from_string(self.config.protocol.clone())))
             .with_assignments(
                 assignments
                     .into_iter()

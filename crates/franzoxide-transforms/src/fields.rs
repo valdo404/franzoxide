@@ -100,7 +100,7 @@ impl InsertField {
             out.push((
                 s,
                 sch(s, SchemaBuilder::new(SchemaType::Int32)),
-                r.kafka_partition.map_or(Value::Null, Value::Int32),
+                r.partition.map_or(Value::Null, Value::Int32),
             ));
         }
         if let Some(s) = &self.offset {
@@ -112,7 +112,7 @@ impl InsertField {
             out.push((
                 s,
                 sch(s, SchemaBuilder::new(SchemaType::Int64)),
-                Value::Int64(r.kafka_offset),
+                Value::Int64(r.offset),
             ));
         }
         if let Some(s) = &self.timestamp {
@@ -887,8 +887,8 @@ mod tests {
         s.put("addr", Value::Struct(addr)).unwrap();
         let mut r = ConnectRecord::new("t", Value::Struct(s));
         r.value_schema = Some(schema);
-        r.kafka_partition = Some(2);
-        r.kafka_offset = 10;
+        r.partition = Some(2);
+        r.offset = 10;
         r.timestamp = Some(5);
         r
     }

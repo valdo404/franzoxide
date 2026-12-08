@@ -127,11 +127,11 @@ enum TimestampType {
 }
 
 // A record as seen by a connector: org.apache.kafka.connect.sink.SinkRecord
-// (kafka_offset and timestamp_type set) or
+// (offset and timestamp_type set) or
 // org.apache.kafka.connect.source.SourceRecord (source_partition/offset set).
 message ConnectRecord {
   string topic = 1;
-  optional int32 kafka_partition = 2;
+  optional int32 partition = 2;
   optional Schema key_schema = 3;
   // Absent means null.
   optional Value key = 4;
@@ -141,7 +141,7 @@ message ConnectRecord {
   optional int64 timestamp = 7;
   repeated Header headers = 8;
   // Sink records only.
-  int64 kafka_offset = 9;
+  int64 offset = 9;
   TimestampType timestamp_type = 10;
   // Source records only: schemaless maps, as in Kafka Connect.
   optional Value source_partition = 11;

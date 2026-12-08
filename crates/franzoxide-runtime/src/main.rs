@@ -1,4 +1,5 @@
-//! `franzoxide`: a Kafka Connect compatible worker.
+//! `franzoxide`: a connector worker on a message system backbone (Kafka
+//! Connect compatible on Kafka).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -6,26 +7,25 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use franzoxide_backbone::{Backbone, GroupSpec, LogSpec, MemoryBackbone};
 use franzoxide_config::{ConnectorDefinition, WorkerConfig, WorkerMode};
+use franzoxide_kafka::KafkaBackbone;
 use franzoxide_plugin_sdk::host::{GrpcPlugin, Plugin, PluginAddress};
 use franzoxide_runtime::admin::AdminService;
-use franzoxide_runtime::group::{
-    GroupClient, KafkaGroupClient, KafkaGroupConfig, MemoryCoordinator,
-};
+use franzoxide_runtime::group::protocol::{EAGER_PROTOCOL, PROTOCOL_TYPE};
+use franzoxide_runtime::group::{GroupClient, MemoryCoordinator};
 use franzoxide_runtime::herder::{HerderConfig, HerderHandle, HerderParts};
-use franzoxide_runtime::kafka::{KafkaLog, client_config, ensure_topic};
 use franzoxide_runtime::plugins::PluginRegistry;
 use franzoxide_runtime::rest::router;
 use franzoxide_runtime::store::{ConfigStore, MemoryLog, StatusStore, TopicLog};
-use franzoxide_runtime::tasks::KafkaTaskSpawner;
-use rdkafka::consumer::{BaseConsumer, Consumer};
+use franzoxide_runtime::tasks::BackboneTaskSpawner;
 use tokio::sync::watch;
 
 #[derive(Parser)]
 #[command(
     name = "franzoxide",
     version,
-    about = "Kafka Connect compatible worker"
+    about = "Connector worker for Kafka, and other message systems to come"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -172,70 +172,56 @@ async fn registry(worker: Option<&WorkerConfig>) -> Result<PluginRegistry> {
     Ok(registry)
 }
 
-async fn cluster_id(worker: &WorkerConfig) -> Result<String> {
-    let consumer: BaseConsumer = client_config(&worker.client_config("admin")).create()?;
-    tokio::task::spawn_blocking(move || {
-        consumer
-            .client()
-            .fetch_cluster_id(Duration::from_secs(30))
-            .context("cannot reach the Kafka cluster")
-    })
-    .await?
+/// The message system of `franzoxide.backbone`.
+fn backbone(worker: &WorkerConfig) -> Result<Arc<dyn Backbone>> {
+    match worker.backbone.as_str() {
+        "kafka" => Ok(Arc::new(KafkaBackbone::new(
+            worker.client_config("admin"),
+            worker.client_config("producer"),
+            worker.client_config("consumer"),
+        ))),
+        "memory" => Ok(Arc::new(MemoryBackbone::new())),
+        other => anyhow::bail!(
+            "unknown franzoxide.backbone {other}: kafka or memory (nats, redis, pulsar and rabbitmq are planned)"
+        ),
+    }
 }
 
 async fn open_log(
-    worker: &WorkerConfig,
+    backbone: &dyn Backbone,
     topic: &str,
     partitions: i32,
     replication: i16,
 ) -> Result<Arc<dyn TopicLog>> {
-    ensure_topic(
-        &worker.client_config("admin"),
-        topic,
-        partitions,
-        replication,
-    )
-    .await
-    .with_context(|| format!("cannot create topic {topic}"))?;
-    let log = KafkaLog::open(
-        &worker.client_config("producer"),
-        &worker.client_config("consumer"),
-        topic,
-    )
-    .await
-    .with_context(|| format!("cannot open topic {topic}"))?;
-    Ok(Arc::new(log))
+    backbone
+        .open_log(&LogSpec {
+            topic: topic.to_owned(),
+            partitions,
+            replication,
+        })
+        .await
+        .with_context(|| format!("cannot open the internal log {topic}"))
 }
 
 async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Result<()> {
     let worker = Arc::new(worker);
-    let cluster = cluster_id(&worker).await?;
+    let backbone = backbone(&worker)?;
+    let cluster = backbone
+        .cluster_id()
+        .await
+        .with_context(|| format!("cannot reach the {} backbone", backbone.name()))?;
     let url = worker.advertised_url();
     let worker_id = worker.worker_id_override.clone().unwrap_or_else(|| {
         url.trim_end_matches('/')
             .split_once("://")
             .map_or(url.clone(), |(_, h)| h.to_string())
     });
-    tracing::info!(%cluster, %worker_id, "starting franzoxide {}", env!("CARGO_PKG_VERSION"));
+    tracing::info!(backbone = backbone.name(), %cluster, %worker_id, "starting franzoxide {}", env!("CARGO_PKG_VERSION"));
 
     let registry = Arc::new(registry(Some(&worker)).await?);
-    // Source offsets always live in the offsets topic.
-    ensure_topic(
-        &worker.client_config("admin"),
-        &worker.offset_storage_topic,
-        worker.offset_storage_partitions,
-        worker.offset_storage_replication_factor,
-    )
-    .await?;
-
     let (group, configs, statuses): (Box<dyn GroupClient>, _, _) = match worker.mode {
         WorkerMode::Distributed => {
-            let group = KafkaGroupClient::new(KafkaGroupConfig {
-                bootstrap_servers: worker
-                    .bootstrap_servers
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .collect(),
+            let group = backbone.group_member(&GroupSpec {
                 group_id: worker.group_id.clone(),
                 client_id: worker
                     .client_id
@@ -243,23 +229,24 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
                     .unwrap_or_else(|| format!("franzoxide-{worker_id}")),
                 session_timeout: worker.session_timeout,
                 rebalance_timeout: worker.rebalance_timeout,
-                request_timeout: Duration::from_secs(40),
-            });
+                protocol_type: PROTOCOL_TYPE.to_owned(),
+                protocol: EAGER_PROTOCOL.to_owned(),
+            })?;
             let configs = open_log(
-                &worker,
+                backbone.as_ref(),
                 &worker.config_storage_topic,
                 1,
                 worker.config_storage_replication_factor,
             )
             .await?;
             let statuses = open_log(
-                &worker,
+                backbone.as_ref(),
                 &worker.status_storage_topic,
                 worker.status_storage_partitions,
                 worker.status_storage_replication_factor,
             )
             .await?;
-            (Box::new(group) as Box<dyn GroupClient>, configs, statuses)
+            (group, configs, statuses)
         }
         WorkerMode::Standalone => {
             let coordinator =
@@ -284,7 +271,7 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
         configs: ConfigStore::new(configs),
         statuses: StatusStore::new(statuses),
         registry,
-        spawner: Arc::new(KafkaTaskSpawner::new(worker.clone())),
+        spawner: Arc::new(BackboneTaskSpawner::new(worker.clone(), backbone.clone())),
     }
     .build();
 

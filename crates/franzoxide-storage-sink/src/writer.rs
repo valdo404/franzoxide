@@ -84,19 +84,19 @@ impl TopicPartitionWriter {
             self.commit(ctx).await?;
         }
         // A batch retried after a failure: these records are buffered already.
-        if self.last_offset.is_some_and(|o| record.kafka_offset <= o) {
+        if self.last_offset.is_some_and(|o| record.offset <= o) {
             return Ok(());
         }
         if record.value.is_null() {
             match ctx.config.null_values {
                 NullBehavior::Ignore => {
-                    self.advance(record.kafka_offset);
+                    self.advance(record.offset);
                     return Ok(());
                 }
                 NullBehavior::Fail => {
                     return Err(ConnectError::new(format!(
                         "Null valued records are not writeable with current behavior.on.null.values 'fail' ({}-{}@{})",
-                        record.topic, self.tp.partition, record.kafka_offset
+                        record.topic, self.tp.partition, record.offset
                     )));
                 }
             }
@@ -120,7 +120,7 @@ impl TopicPartitionWriter {
             None => {
                 let writer = ctx.format.writer(record.value_schema.as_ref())?;
                 self.files.entry(encoded.clone()).or_insert(OpenFile {
-                    start_offset: record.kafka_offset,
+                    start_offset: record.offset,
                     schema: record.value_schema.clone(),
                     writer,
                 })
@@ -128,7 +128,7 @@ impl TopicPartitionWriter {
         };
         file.writer.write(record)?;
         self.buffered += 1;
-        self.last_offset = Some(record.kafka_offset);
+        self.last_offset = Some(record.offset);
         if self.first_timestamp.is_none() {
             self.first_timestamp = timestamp.or(record.timestamp);
         }

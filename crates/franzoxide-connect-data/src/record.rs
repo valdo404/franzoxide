@@ -2,7 +2,9 @@ use std::fmt;
 
 use crate::{SchemaRef, Value};
 
-/// A Kafka topic partition.
+/// A partition of a topic of the backbone (a Kafka partition, a NATS
+/// subject shard, a Pulsar partition...): the unit of ordering and of
+/// offset tracking.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TopicPartition {
     pub topic: String,
@@ -24,7 +26,8 @@ impl fmt::Display for TopicPartition {
     }
 }
 
-/// Kafka timestamp type of a consumed record.
+/// Timestamp type of a consumed record (`CreateTime` when set by the
+/// producer, `LogAppendTime` when set by the backbone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TimestampType {
     #[default]
@@ -80,20 +83,20 @@ impl Headers {
     }
 }
 
-/// A Connect record. Covers both `SinkRecord` (with `kafka_offset` and
+/// A Connect record. Covers both `SinkRecord` (with `offset` and
 /// `timestamp_type`) and `SourceRecord` (with `source_partition` and
 /// `source_offset`), like the common `ConnectRecord` base class in Java.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ConnectRecord {
     pub topic: String,
-    pub kafka_partition: Option<i32>,
+    pub partition: Option<i32>,
     pub key_schema: Option<SchemaRef>,
     pub key: Value,
     pub value_schema: Option<SchemaRef>,
     pub value: Value,
     pub timestamp: Option<i64>,
     pub headers: Headers,
-    pub kafka_offset: i64,
+    pub offset: i64,
     pub timestamp_type: TimestampType,
     pub source_partition: Option<Value>,
     pub source_offset: Option<Value>,
@@ -114,7 +117,7 @@ impl ConnectRecord {
     pub fn new_record(
         &self,
         topic: String,
-        kafka_partition: Option<i32>,
+        partition: Option<i32>,
         key_schema: Option<SchemaRef>,
         key: Value,
         value_schema: Option<SchemaRef>,
@@ -124,7 +127,7 @@ impl ConnectRecord {
     ) -> Self {
         ConnectRecord {
             topic,
-            kafka_partition,
+            partition,
             key_schema,
             key,
             value_schema,
@@ -137,6 +140,6 @@ impl ConnectRecord {
 
     /// The topic partition, for sink records.
     pub fn topic_partition(&self) -> TopicPartition {
-        TopicPartition::new(self.topic.clone(), self.kafka_partition.unwrap_or(0))
+        TopicPartition::new(self.topic.clone(), self.partition.unwrap_or(0))
     }
 }

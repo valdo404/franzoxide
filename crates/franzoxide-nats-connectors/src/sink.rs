@@ -45,7 +45,7 @@ impl SinkConfig {
     pub fn subject_for(&self, record: &ConnectRecord) -> String {
         let mut subject = self.subject.replace("${topic}", &record.topic).replace(
             "${partition}",
-            &record.kafka_partition.unwrap_or_default().to_string(),
+            &record.partition.unwrap_or_default().to_string(),
         );
         if subject.contains("${key}") {
             let key = match &record.key {
@@ -87,8 +87,8 @@ pub fn message_id(record: &ConnectRecord) -> String {
     format!(
         "{}-{}-{}",
         record.topic,
-        record.kafka_partition.unwrap_or_default(),
-        record.kafka_offset
+        record.partition.unwrap_or_default(),
+        record.offset
     )
 }
 
@@ -229,8 +229,8 @@ mod tests {
         s.put("id", 7_i64).unwrap();
         let mut r = ConnectRecord::new("orders", Value::Struct(s));
         r.key = Value::String("eu".into());
-        r.kafka_partition = Some(2);
-        r.kafka_offset = 41;
+        r.partition = Some(2);
+        r.offset = 41;
         assert_eq!(c.subject_for(&r), "kafka.orders.eu");
         assert_eq!(payload(&r.value), Bytes::from_static(br#"{"id":7}"#));
         assert_eq!(

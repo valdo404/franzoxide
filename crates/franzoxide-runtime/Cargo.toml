@@ -1,6 +1,6 @@
 [package]
 name = "franzoxide-runtime"
-description = "Franzoxide worker: distributed Kafka Connect-compatible runtime"
+description = "Franzoxide worker: distributed connector runtime, independent of the message system (Kafka Connect-compatible on Kafka)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,8 @@ path = "src/main.rs"
 
 [dependencies]
 franzoxide-proto.workspace = true
+franzoxide-backbone.workspace = true
+franzoxide-kafka.workspace = true
 franzoxide-connect-data.workspace = true
 franzoxide-config.workspace = true
 franzoxide-converters.workspace = true
@@ -41,10 +43,7 @@ base64.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 bytes.workspace = true
-murmur2 = "0.1"
-kafka-protocol = "0.18"
 axum.workspace = true
-rdkafka.workspace = true
 reqwest.workspace = true
 tonic.workspace = true
 

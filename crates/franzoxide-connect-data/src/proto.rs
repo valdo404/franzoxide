@@ -229,7 +229,7 @@ fn opt_value_to_proto(v: &Value) -> Option<pb::Value> {
 pub fn record_to_proto(r: &ConnectRecord) -> pb::ConnectRecord {
     pb::ConnectRecord {
         topic: r.topic.clone(),
-        kafka_partition: r.kafka_partition,
+        partition: r.partition,
         key_schema: r.key_schema.as_deref().map(schema_to_proto),
         key: opt_value_to_proto(&r.key),
         value_schema: r.value_schema.as_deref().map(schema_to_proto),
@@ -244,7 +244,7 @@ pub fn record_to_proto(r: &ConnectRecord) -> pb::ConnectRecord {
                 value: Some(value_to_proto(&h.value)),
             })
             .collect(),
-        kafka_offset: r.kafka_offset,
+        offset: r.offset,
         timestamp_type: match r.timestamp_type {
             TimestampType::NoTimestampType => pb::TimestampType::NoTimestampType,
             TimestampType::CreateTime => pb::TimestampType::CreateTime,
@@ -279,14 +279,14 @@ pub fn record_from_proto(r: &pb::ConnectRecord) -> Result<ConnectRecord> {
     }
     Ok(ConnectRecord {
         topic: r.topic.clone(),
-        kafka_partition: r.kafka_partition,
+        partition: r.partition,
         key_schema,
         key,
         value_schema,
         value,
         timestamp: r.timestamp,
         headers,
-        kafka_offset: r.kafka_offset,
+        offset: r.offset,
         timestamp_type: match pb::TimestampType::try_from(r.timestamp_type) {
             Ok(pb::TimestampType::CreateTime) => TimestampType::CreateTime,
             Ok(pb::TimestampType::LogAppendTime) => TimestampType::LogAppendTime,
@@ -332,8 +332,8 @@ mod tests {
             .unwrap();
         let mut rec = ConnectRecord::new("orders", Value::Struct(s));
         rec.value_schema = Some(schema);
-        rec.kafka_partition = Some(3);
-        rec.kafka_offset = 99;
+        rec.partition = Some(3);
+        rec.offset = 99;
         rec.timestamp = Some(1_700_000_000_000);
         rec.timestamp_type = TimestampType::CreateTime;
         rec.headers.add("h", Some(Schema::string()), "v".into());

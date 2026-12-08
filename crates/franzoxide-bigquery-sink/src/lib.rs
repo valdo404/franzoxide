@@ -337,9 +337,9 @@ impl BigQuerySinkTask {
             data.insert("topic".into(), record.topic.clone().into());
             data.insert(
                 "partition".into(),
-                record.kafka_partition.unwrap_or_default().into(),
+                record.partition.unwrap_or_default().into(),
             );
-            data.insert("offset".into(), record.kafka_offset.into());
+            data.insert("offset".into(), record.offset.into());
             data.insert(
                 "insertTime".into(),
                 Utc::now()
@@ -421,8 +421,8 @@ impl SinkTask for BigQuerySinkTask {
             let id = format!(
                 "{}-{}-{}",
                 record.topic,
-                record.kafka_partition.unwrap_or_default(),
-                record.kafka_offset
+                record.partition.unwrap_or_default(),
+                record.offset
             );
             let row = self.row(record)?;
             rows.entry(key).or_default().push((id, row));

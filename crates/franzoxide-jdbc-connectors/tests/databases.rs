@@ -61,8 +61,8 @@ fn record(topic: &str, offset: i64, value: Struct) -> ConnectRecord {
     r.value_schema = Some(value.schema().clone());
     r.key_schema = Some(key.schema().clone());
     r.key = Value::Struct(key);
-    r.kafka_partition = Some(0);
-    r.kafka_offset = offset;
+    r.partition = Some(0);
+    r.offset = offset;
     r
 }
 

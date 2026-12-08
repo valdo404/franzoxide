@@ -1,5 +1,5 @@
-//! Task runners: Kafka consumers and producers around plugin tasks, with
-//! converters, transforms and error handling in the runtime.
+//! Task runners: the consumers and producers of the backbone around plugin
+//! tasks, with converters, transforms and error handling in the runtime.
 
 mod sink;
 mod source;
@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use franzoxide_backbone::{Backbone, RawHeaders};
 use franzoxide_config::{ConfigMap, ConnectorConfig, ErrorTolerance, WorkerConfig};
 use franzoxide_connect_data::{ConnectRecord, Headers, SchemaRef, Value};
 use franzoxide_converters::{
@@ -22,25 +23,26 @@ use tokio_util::sync::CancellationToken;
 use crate::store::{ConnectorState, TargetState};
 use crate::worker::{StatusReporter, TaskControl, TaskSpawner, TaskSpec};
 
-/// Spawns Kafka-backed task runners.
-pub struct KafkaTaskSpawner {
+/// Spawns task runners on a backbone.
+pub struct BackboneTaskSpawner {
     worker: Arc<WorkerConfig>,
+    backbone: Arc<dyn Backbone>,
 }
 
-impl KafkaTaskSpawner {
-    pub fn new(worker: Arc<WorkerConfig>) -> Self {
-        KafkaTaskSpawner { worker }
+impl BackboneTaskSpawner {
+    pub fn new(worker: Arc<WorkerConfig>, backbone: Arc<dyn Backbone>) -> Self {
+        BackboneTaskSpawner { worker, backbone }
     }
 }
 
 #[async_trait]
-impl TaskSpawner for KafkaTaskSpawner {
+impl TaskSpawner for BackboneTaskSpawner {
     async fn spawn(
         &self,
         spec: TaskSpec,
         reporter: StatusReporter,
     ) -> Result<Box<dyn TaskControl>, String> {
-        let ctx = TaskContext::new(self.worker.clone(), spec, reporter)?;
+        let ctx = TaskContext::new(self.worker.clone(), self.backbone.clone(), spec, reporter)?;
         let (state_tx, state_rx) = watch::channel(ctx.spec.target_state);
         let cancel = CancellationToken::new();
         let token = cancel.clone();
@@ -80,11 +82,8 @@ impl TaskControl for RunningTask {
     }
 }
 
-/// Kafka headers as key and optional bytes.
 /// A task that could not start, with its context to report the failure.
 pub(crate) type StartError = Box<(TaskContext, String)>;
-
-pub(crate) type RawHeaders = Vec<(String, Option<Vec<u8>>)>;
 
 /// Converters of one connector.
 pub(crate) struct Converters {
@@ -96,6 +95,7 @@ pub(crate) struct Converters {
 /// Everything a runner needs, resolved once.
 pub(crate) struct TaskContext {
     pub worker: Arc<WorkerConfig>,
+    pub backbone: Arc<dyn Backbone>,
     pub spec: TaskSpec,
     pub config: ConnectorConfig,
     pub converters: Converters,
@@ -106,6 +106,7 @@ pub(crate) struct TaskContext {
 impl TaskContext {
     fn new(
         worker: Arc<WorkerConfig>,
+        backbone: Arc<dyn Backbone>,
         spec: TaskSpec,
         reporter: StatusReporter,
     ) -> Result<Self, String> {
@@ -148,6 +149,7 @@ impl TaskContext {
             TransformChain::from_specs(&config.transforms).map_err(|e| e.to_string())?;
         Ok(TaskContext {
             worker,
+            backbone,
             spec,
             config,
             converters: Converters { key, value, header },
@@ -197,8 +199,8 @@ impl TaskContext {
             .merged(&self.config.client_overrides(kind))
     }
 
-    /// Converts Kafka headers to Connect headers.
-    pub fn headers_from_kafka(&self, topic: &str, raw: &RawHeaders) -> Result<Headers, String> {
+    /// Converts the headers of a consumed record to Connect headers.
+    pub fn headers_from_raw(&self, topic: &str, raw: &RawHeaders) -> Result<Headers, String> {
         let mut headers = Headers::new();
         for (k, v) in raw {
             let sv = self
@@ -212,7 +214,7 @@ impl TaskContext {
     }
 
     /// Serializes Connect headers.
-    pub fn headers_to_kafka(&self, record: &ConnectRecord) -> Result<RawHeaders, String> {
+    pub fn headers_to_raw(&self, record: &ConnectRecord) -> Result<RawHeaders, String> {
         record
             .headers
             .iter()

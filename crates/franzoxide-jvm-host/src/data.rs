@@ -152,8 +152,8 @@ pub fn sink_record_json(r: &ConnectRecord) -> ConnectResult<Json> {
     };
     Ok(json!({
         "topic": r.topic,
-        "partition": r.kafka_partition.unwrap_or(0),
-        "offset": r.kafka_offset,
+        "partition": r.partition.unwrap_or(0),
+        "offset": r.offset,
         "timestamp": r.timestamp,
         "timestampType": timestamp_type,
         "key": to_envelope(r.key_schema.as_ref(), &r.key)?,
@@ -184,7 +184,7 @@ pub fn source_record_from_json(j: &Json) -> ConnectResult<ConnectRecord> {
             .and_then(Json::as_str)
             .unwrap_or_default()
             .to_owned(),
-        kafka_partition: j.get("partition").and_then(Json::as_i64).map(|p| p as i32),
+        partition: j.get("partition").and_then(Json::as_i64).map(|p| p as i32),
         key_schema,
         key,
         value_schema,

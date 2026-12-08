@@ -15,14 +15,15 @@ use rdkafka::error::RDKafkaErrorCode;
 use rdkafka::producer::{FutureProducer, FutureRecord};
 use rdkafka::{Message, Offset, TopicPartitionList};
 
-use super::client_config;
-use crate::store::{LogPosition, LogRecord, StoreError, StoreResult, TopicLog};
+use franzoxide_backbone::{BackboneError, LogPosition, LogRecord, TopicLog};
 
-fn kafka_err(topic: &str, e: impl std::fmt::Display) -> StoreError {
-    StoreError::Kafka {
-        topic: topic.to_string(),
-        message: e.to_string(),
-    }
+use crate::client_config;
+
+type StoreError = BackboneError;
+type StoreResult<T> = Result<T, BackboneError>;
+
+pub(crate) fn kafka_err(topic: &str, e: impl std::fmt::Display) -> BackboneError {
+    BackboneError::topic("Kafka", topic, e)
 }
 
 /// Creates a compacted topic if it does not exist (the worker does this for

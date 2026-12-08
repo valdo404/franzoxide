@@ -1,0 +1,21 @@
+[package]
+name = "franzoxide-backbone"
+description = "Franzoxide backbone abstraction: the message system a worker runs on (Kafka, NATS, Redis, Pulsar, RabbitMQ...), with an in-memory implementation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[dependencies]
+franzoxide-config.workspace = true
+franzoxide-connect-data.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+regex.workspace = true
+murmur2 = "0.1"
+uuid.workspace = true

@@ -176,10 +176,8 @@ impl SinkTask for StorageSinkTask {
             .as_ref()
             .ok_or_else(|| ConnectError::new("task not started"))?;
         for record in &records {
-            let tp = TopicPartition::new(
-                record.topic.clone(),
-                record.kafka_partition.unwrap_or_default(),
-            );
+            let tp =
+                TopicPartition::new(record.topic.clone(), record.partition.unwrap_or_default());
             let writer = self
                 .writers
                 .entry(tp.clone())

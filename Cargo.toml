@@ -13,6 +13,8 @@ repository = "https://github.com/lapoule-dev/franzoxide"
 
 [workspace.dependencies]
 franzoxide-proto = { path = "crates/franzoxide-proto" }
+franzoxide-backbone = { path = "crates/franzoxide-backbone" }
+franzoxide-kafka = { path = "crates/franzoxide-kafka" }
 franzoxide-connect-data = { path = "crates/franzoxide-connect-data" }
 franzoxide-config = { path = "crates/franzoxide-config" }
 franzoxide-converters = { path = "crates/franzoxide-converters" }

@@ -42,8 +42,8 @@ fn record(schema: &SchemaRef, partition: i32, offset: i64, kind: &str) -> Connec
         .unwrap();
     let mut r = ConnectRecord::new("events", Value::Struct(s));
     r.value_schema = Some(schema.clone());
-    r.kafka_partition = Some(partition);
-    r.kafka_offset = offset;
+    r.partition = Some(partition);
+    r.offset = offset;
     r.timestamp = Some(1_700_000_000_000 + offset * 1000);
     r
 }

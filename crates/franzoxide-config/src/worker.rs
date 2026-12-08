@@ -43,6 +43,9 @@ pub struct WorkerConfig {
     /// All (resolved) properties, including unknown ones.
     pub raw: ConfigMap,
     pub mode: WorkerMode,
+    /// `franzoxide.backbone`: the message system the worker runs on (`kafka`,
+    /// the default, or `memory` for a single process without a broker).
+    pub backbone: String,
     pub bootstrap_servers: String,
     pub client_id: Option<String>,
     pub group_id: String,
@@ -240,12 +243,16 @@ impl WorkerConfig {
                 .map(|s| s.split_whitespace().map(Into::into).collect())
                 .unwrap_or_default(),
             grpc_plugins: m.get_list("franzoxide.plugins.grpc"),
+            backbone: m
+                .get_string_or("franzoxide.backbone", "kafka")
+                .trim()
+                .to_ascii_lowercase(),
             providers,
             raw,
         })
     }
 
-    /// Kafka client configuration for a client kind (`producer`, `consumer`,
+    /// Client configuration of the backbone for a client kind (`producer`, `consumer`,
     /// `admin`): forwarded top-level settings plus `<kind>.`-prefixed overrides.
     pub fn client_config(&self, kind: &str) -> ConfigMap {
         let mut out = ConfigMap::new();

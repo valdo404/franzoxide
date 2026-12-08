@@ -68,8 +68,8 @@ fn order(schema: &SchemaRef, id: i64, offset: i64) -> ConnectRecord {
     }
     let mut r = ConnectRecord::new("orders", Value::Struct(s));
     r.value_schema = Some(schema.clone());
-    r.kafka_partition = Some(0);
-    r.kafka_offset = offset;
+    r.partition = Some(0);
+    r.offset = offset;
     r
 }
 
@@ -278,8 +278,8 @@ async fn writes_schemaless_maps_to_an_existing_table() {
             (Value::String("ts".into()), Value::Int64(1_700_000_000_000)),
         ]),
     );
-    r.kafka_partition = Some(0);
-    r.kafka_offset = 1;
+    r.partition = Some(0);
+    r.offset = 1;
     task.put(vec![r]).await.unwrap();
     task.pre_commit(assigned()).await.unwrap();
     task.stop().await.unwrap();

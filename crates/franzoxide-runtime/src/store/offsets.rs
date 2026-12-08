@@ -10,7 +10,7 @@ use franzoxide_connect_data::json::{json_to_value, value_to_json};
 use serde_json::Value as Json;
 
 use super::StoreResult;
-use super::log::{LogPosition, TopicLog};
+use franzoxide_backbone::{LogPosition, TopicLog};
 
 /// Reads and writes source offsets.
 pub struct OffsetStore {

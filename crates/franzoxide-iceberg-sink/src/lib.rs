@@ -221,11 +221,9 @@ impl SinkTask for IcebergSinkTask {
     async fn put(&mut self, records: Vec<ConnectRecord>) -> ConnectResult<()> {
         let mut batches: BTreeMap<String, Batch> = BTreeMap::new();
         for record in records {
-            let tp = TopicPartition::new(
-                record.topic.clone(),
-                record.kafka_partition.unwrap_or_default(),
-            );
-            let offset = record.kafka_offset;
+            let tp =
+                TopicPartition::new(record.topic.clone(), record.partition.unwrap_or_default());
+            let offset = record.offset;
             let next = self.consumed.entry(tp.clone()).or_insert(offset + 1);
             *next = (*next).max(offset + 1);
             if record.value.is_null() {

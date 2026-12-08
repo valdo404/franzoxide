@@ -64,8 +64,8 @@ fn record(topic: &str, offset: i64) -> ConnectRecord {
     .unwrap();
     let mut r = ConnectRecord::new(topic, Value::Struct(s));
     r.value_schema = Some(schema);
-    r.kafka_partition = Some(0);
-    r.kafka_offset = offset;
+    r.partition = Some(0);
+    r.offset = offset;
     r
 }
 
@@ -120,7 +120,7 @@ async fn inserts_rows_once() {
             (Value::String("n".into()), Value::Int64(5)),
         ]),
     );
-    raw.kafka_partition = Some(0);
+    raw.partition = Some(0);
     task.put(vec![raw]).await.unwrap();
     task.stop().await.unwrap();
 

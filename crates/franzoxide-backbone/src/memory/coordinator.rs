@@ -12,7 +12,7 @@ use bytes::Bytes;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::{GroupClient, GroupError, GroupResult, JoinOutcome};
+use crate::group::{GroupClient, GroupError, GroupResult, JoinOutcome};
 
 #[derive(Default)]
 struct State {

@@ -20,8 +20,8 @@ use std::sync::Arc;
 use franzoxide_config::ConfigMap;
 use serde_json::{Value as Json, json};
 
-use super::log::{LogPosition, LogRecord, TopicLog};
 use super::{StoreError, StoreResult};
+use franzoxide_backbone::{LogPosition, LogRecord, TopicLog};
 
 const CONNECTOR_PREFIX: &str = "connector-";
 const TASK_PREFIX: &str = "task-";
@@ -344,7 +344,8 @@ impl ConfigStore {
     async fn send(&self, key: String, value: Option<Json>) -> StoreResult<()> {
         self.log
             .send(key.into_bytes(), value.as_ref().and_then(encode))
-            .await
+            .await?;
+        Ok(())
     }
 
     /// Creates or updates a connector config, optionally with its initial

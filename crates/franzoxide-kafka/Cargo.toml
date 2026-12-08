@@ -1,0 +1,23 @@
+[package]
+name = "franzoxide-kafka"
+description = "Kafka backbone of Franzoxide: internal topics, group membership, consumers and producers over Kafka"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[dependencies]
+franzoxide-backbone.workspace = true
+franzoxide-config.workspace = true
+franzoxide-connect-data.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+kafka-protocol = "0.18"
+rdkafka.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

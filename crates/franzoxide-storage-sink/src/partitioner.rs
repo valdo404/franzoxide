@@ -111,8 +111,8 @@ impl Partitioner {
                 ConnectError::new(format!(
                     "record {}-{}@{} has no timestamp",
                     record.topic,
-                    record.kafka_partition.unwrap_or(-1),
-                    record.kafka_offset
+                    record.partition.unwrap_or(-1),
+                    record.offset
                 ))
             })?,
             TimestampExtractor::RecordField(path) => {
@@ -142,7 +142,7 @@ impl Partitioner {
         match self {
             Partitioner::Default => Ok(format!(
                 "partition={}",
-                record.kafka_partition.unwrap_or_default()
+                record.partition.unwrap_or_default()
             )),
             Partitioner::Field(fields) => {
                 let mut parts = Vec::with_capacity(fields.len());
@@ -221,7 +221,7 @@ mod tests {
 
     fn record(partition: i32, value: Value, timestamp: Option<i64>) -> ConnectRecord {
         let mut r = ConnectRecord::new("t", value);
-        r.kafka_partition = Some(partition);
+        r.partition = Some(partition);
         r.timestamp = timestamp;
         r
     }

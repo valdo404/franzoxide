@@ -1,7 +1,9 @@
 # Gaps with Kafka Connect
 
-What Franzoxide does not do (yet) compared with Apache Kafka Connect 3.9,
-and the roadmap.
+What Franzoxide does not do (yet) compared with Apache Kafka Connect 3.9
+on its Kafka backbone, and the roadmap. Kafka Connect is the reference for
+Kafka only: other backbones (NATS JetStream, Redis Streams, Pulsar,
+RabbitMQ Streams) are planned behind the same traits.
 
 ## Runtime
 
@@ -15,7 +17,8 @@ and the roadmap.
 | Error handling | `errors.tolerance`, DLQ, `errors.log.*` | Same keys: tolerance, retries, logging, DLQ with context headers |
 | Topic creation by source connectors (KIP-158) | Yes | No |
 | Client settings | `producer.*`, `consumer.*`, `*.override.*` | Same keys, translated to librdkafka (JKS stores are not supported, use PEM) |
-| Connector plugins | JARs from `plugin.path` | Built-in native connectors and gRPC plugins; JARs need the JVM host (planned) |
+| Message system | Kafka | Backbones: Kafka (`franzoxide.backbone=kafka`) and in memory (`memory`); NATS, Redis, Pulsar and RabbitMQ planned |
+| Connector plugins | JARs from `plugin.path` | Built-in native connectors, gRPC plugins, and JARs run by `franzoxide-jvm` |
 | Security | TLS, SASL, REST auth extensions | TLS and SASL PLAIN/SCRAM (`sasl.jaas.config` is translated); no GSSAPI, no REST authentication or HTTPS listener |
 | Metrics | JMX | Logs only |
 
@@ -112,4 +115,5 @@ native connectors.
 | 0.5.0 | NATS JetStream connectors over the gRPC plugin protocol |
 | 0.6.0 | GCS and Azure Blob Storage sinks, JDBC sink and source, ClickHouse sink |
 | 0.7.0 | Kafka Connect connector JARs through `franzoxide-jvm` (Rust gRPC plugin server, JVM over JNI) |
-| later | Converters and transforms from JARs, cooperative rebalancing |
+| 0.8.0 | Backbone traits: the runtime no longer depends on Kafka (Kafka backbone in `franzoxide-kafka`, in-memory backbone); configuration model independent of Kafka Connect |
+| later | NATS JetStream, Redis Streams, Pulsar and RabbitMQ Streams backbones; converters and transforms from JARs, cooperative rebalancing |

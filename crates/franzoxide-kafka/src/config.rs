@@ -1,9 +1,5 @@
 //! Kafka clients (librdkafka through `rdkafka`) configured from Java-style
-//! worker and connector properties.
-
-mod log;
-
-pub use log::{KafkaLog, ensure_topic};
+//! client properties.
 
 use franzoxide_config::ConfigMap;
 use rdkafka::ClientConfig;
