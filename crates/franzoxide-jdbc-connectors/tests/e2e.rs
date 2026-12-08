@@ -263,10 +263,12 @@ async fn kafka_to_databases_and_back() {
             break;
         }
     }
-    let rows: Vec<Value> = out
+    // Records without keys are spread over the partitions: order by id.
+    let mut rows: Vec<Value> = out
         .lines()
         .map(|l| serde_json::from_str(l).expect("JSON record"))
         .collect();
+    rows.sort_by_key(|r| r["id"].as_i64());
     let customers: Vec<_> = rows.iter().map(|r| r["customer"].clone()).collect();
     assert_eq!(
         customers,
