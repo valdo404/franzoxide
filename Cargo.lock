@@ -2006,6 +2006,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "franzoxide-clickhouse-sink"
+version = "0.5.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "franzoxide-config",
+ "franzoxide-connect-data",
+ "franzoxide-plugin-sdk",
+ "reqwest 0.13.5",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "franzoxide-config"
 version = "0.5.0"
 dependencies = [
@@ -2179,6 +2194,7 @@ dependencies = [
  "chrono",
  "clap",
  "franzoxide-bigquery-sink",
+ "franzoxide-clickhouse-sink",
  "franzoxide-config",
  "franzoxide-connect-data",
  "franzoxide-converters",

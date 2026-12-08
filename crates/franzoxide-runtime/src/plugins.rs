@@ -77,6 +77,10 @@ impl PluginRegistry {
             "jdbc-connectors",
             franzoxide_jdbc_connectors::bundle(),
         )));
+        r.add(Arc::new(NativePlugin::new(
+            "clickhouse-sink",
+            franzoxide_clickhouse_sink::bundle(),
+        )));
         r
     }
 
@@ -172,7 +176,7 @@ mod tests {
                 .as_deref(),
             Some("io.confluent.connect.jdbc.JdbcSinkConnector")
         );
-        assert_eq!(list.len(), 9);
+        assert_eq!(list.len(), 10);
         assert_eq!(list[0].connector_type, "sink");
         assert_eq!(list[0].transport, "native");
     }

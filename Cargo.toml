@@ -26,6 +26,7 @@ franzoxide-iceberg-sink = { path = "crates/franzoxide-iceberg-sink" }
 franzoxide-bigquery-sink = { path = "crates/franzoxide-bigquery-sink" }
 franzoxide-nats-connectors = { path = "crates/franzoxide-nats-connectors" }
 franzoxide-jdbc-connectors = { path = "crates/franzoxide-jdbc-connectors" }
+franzoxide-clickhouse-sink = { path = "crates/franzoxide-clickhouse-sink" }
 
 # Arrow and Parquet follow the versions used by iceberg-rust.
 arrow-array = "58.4"

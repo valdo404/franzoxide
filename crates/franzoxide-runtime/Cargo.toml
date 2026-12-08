@@ -22,6 +22,7 @@ franzoxide-plugin-sdk.workspace = true
 franzoxide-file-connectors.workspace = true
 franzoxide-storage-sink.workspace = true
 franzoxide-jdbc-connectors.workspace = true
+franzoxide-clickhouse-sink.workspace = true
 franzoxide-iceberg-sink.workspace = true
 franzoxide-bigquery-sink.workspace = true
 async-trait.workspace = true

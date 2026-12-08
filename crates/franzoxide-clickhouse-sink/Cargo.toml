@@ -1,0 +1,24 @@
+[package]
+name = "franzoxide-clickhouse-sink"
+description = "ClickHouse sink connector compatible with the configuration of the ClickHouse Kafka Connect sink"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[dependencies]
+franzoxide-plugin-sdk.workspace = true
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+reqwest.workspace = true
