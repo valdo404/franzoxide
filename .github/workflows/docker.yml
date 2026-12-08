@@ -12,23 +12,33 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/franzoxide
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
 
 permissions:
   contents: read
   packages: write
 
 jobs:
+  # Two images: franzoxide (default target) and franzoxide-jvm (target jvm:
+  # a JRE and franzoxide-jvm for Kafka Connect connector JARs).
   build:
-    name: Build ${{ matrix.platform }}
+    name: Build ${{ matrix.image }} ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
+        image: [franzoxide, franzoxide-jvm]
+        platform: [linux/amd64, linux/arm64]
         include:
+          - image: franzoxide
+            target: franzoxide
+          - image: franzoxide-jvm
+            target: jvm
           - platform: linux/amd64
             runner: ubuntu-24.04
+            arch: amd64
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
+            arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -44,10 +54,11 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: ${{ matrix.target }}
           platforms: ${{ matrix.platform }}
-          cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
-          outputs: ${{ github.event_name != 'pull_request' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+          outputs: ${{ github.event_name != 'pull_request' && format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, matrix.image) || 'type=cacheonly' }}
       - name: Export digest
         if: github.event_name != 'pull_request'
         run: |
@@ -57,20 +68,23 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:
-          name: digest-${{ strategy.job-index }}
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/digests/*
           retention-days: 1
 
   merge:
-    name: Multi-arch manifest
+    name: Multi-arch manifest ${{ matrix.image }}
     if: github.event_name != 'pull_request'
     needs: build
+    strategy:
+      matrix:
+        image: [franzoxide, franzoxide-jvm]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digest-*
+          pattern: digest-${{ matrix.image }}-*
           merge-multiple: true
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -81,7 +95,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ env.REGISTRY }}/${{ matrix.image }}
           tags: |
             type=ref,event=branch
             type=semver,pattern={{version}}
@@ -92,4 +106,4 @@ jobs:
         run: |
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.IMAGE }}@sha256:%s ' *)
+            $(printf '${{ env.REGISTRY }}/${{ matrix.image }}@sha256:%s ' *)

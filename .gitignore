@@ -9,10 +9,5 @@ data/
 *.log
 .DS_Store
 /coverage/
-# sbt / JVM
-jvm/target/
-jvm/project/target/
-jvm/project/project/
-.bsp/
-.metals/
-.bloop/
+# Maven (the franzoxide-jvm bridge)
+crates/franzoxide-jvm-host/java/target/

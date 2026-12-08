@@ -77,10 +77,14 @@ pub struct WorkerConfig {
     pub admin_grpc_listener: Option<String>,
     /// `franzoxide.worker.id`: overrides the advertised worker id.
     pub worker_id_override: Option<String>,
-    /// `franzoxide.jvm.mode`: `in-process` (default), `external` or `disabled`.
-    pub jvm_mode: String,
-    /// `franzoxide.jvm.host.jar`: path of the Franzoxide JVM host jar.
-    pub jvm_host_jar: Option<String>,
+    /// `franzoxide.jvm.enabled`: run the connectors of the `plugin.path` JARs
+    /// in a `franzoxide-jvm` process (default `true`).
+    pub jvm_enabled: bool,
+    /// `franzoxide.jvm.command`: the `franzoxide-jvm` binary (default: next
+    /// to `franzoxide`, else on the `PATH`).
+    pub jvm_command: Option<String>,
+    /// `franzoxide.jvm.home`: directory of the bridge jar and its libraries.
+    pub jvm_home: Option<String>,
     /// `franzoxide.jvm.options`: extra JVM options (space separated).
     pub jvm_options: Vec<String>,
     /// `franzoxide.plugins.grpc`: external gRPC plugins (`unix:/path`,
@@ -228,8 +232,9 @@ impl WorkerConfig {
                 .get_non_blank("franzoxide.admin.grpc.listener")
                 .map(Into::into),
             worker_id_override: m.get_non_blank("franzoxide.worker.id").map(Into::into),
-            jvm_mode: m.get_string_or("franzoxide.jvm.mode", "in-process").into(),
-            jvm_host_jar: m.get_non_blank("franzoxide.jvm.host.jar").map(Into::into),
+            jvm_enabled: m.get_bool("franzoxide.jvm.enabled", true)?,
+            jvm_command: m.get_non_blank("franzoxide.jvm.command").map(Into::into),
+            jvm_home: m.get_non_blank("franzoxide.jvm.home").map(Into::into),
             jvm_options: m
                 .get("franzoxide.jvm.options")
                 .map(|s| s.split_whitespace().map(Into::into).collect())

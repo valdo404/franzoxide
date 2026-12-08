@@ -20,5 +20,5 @@ Franzoxide specific worker keys:
 |---|---|
 | `franzoxide.plugins.grpc` | External gRPC plugins: `unix:/path`, `http://host:port` or `exec:/path/to/binary` |
 | `franzoxide.admin.grpc.listener` | Address of the gRPC admin API |
-| `franzoxide.jvm.mode` | `in-process`, `external` or `disabled` |
-| `franzoxide.jvm.host.jar`, `franzoxide.jvm.options` | JVM host settings |
+| `franzoxide.jvm.enabled` | Run the connectors of the `plugin.path` JARs in a `franzoxide-jvm` process (`true`) |
+| `franzoxide.jvm.command`, `franzoxide.jvm.home`, `franzoxide.jvm.options` | The `franzoxide-jvm` binary, its bridge directory and JVM options |

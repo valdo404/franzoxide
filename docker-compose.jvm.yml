@@ -1,0 +1,26 @@
+# Kafka Connect connector JARs on top of docker-compose.yml: the workers run
+# the franzoxide-jvm image (`--target jvm`), whose plugin.path holds the
+# directory FRANZOXIDE_PLUGINS (default: the connect-file plugin built by
+# `mvn -f crates/franzoxide-jvm-host/java package`), one directory per plugin.
+#
+#   mvn -f crates/franzoxide-jvm-host/java package
+#   docker compose -f docker-compose.yml -f docker-compose.jvm.yml up -d --build
+#
+# /var/lib/franzoxide/files is shared by the workers (for the FileStream
+# connectors).
+
+x-jvm-worker: &jvm-worker
+  build:
+    context: .
+    target: jvm
+  image: ghcr.io/lapoule-dev/franzoxide-jvm:local
+  volumes:
+    - ${FRANZOXIDE_PLUGINS:-./crates/franzoxide-jvm-host/java/target/test-plugins}:/usr/share/confluent-hub-components:ro
+    - jvm-files:/var/lib/franzoxide/files
+
+services:
+  franzoxide-1: *jvm-worker
+  franzoxide-2: *jvm-worker
+
+volumes:
+  jvm-files:

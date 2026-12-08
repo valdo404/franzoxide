@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use franzoxide_config::{ConnectorDefinition, WorkerConfig, WorkerMode};
-use franzoxide_plugin_sdk::host::{GrpcPlugin, PluginAddress};
+use franzoxide_plugin_sdk::host::{GrpcPlugin, Plugin, PluginAddress};
 use franzoxide_runtime::admin::AdminService;
 use franzoxide_runtime::group::{
     GroupClient, KafkaGroupClient, KafkaGroupConfig, MemoryCoordinator,
@@ -96,9 +96,68 @@ fn init_tracing() {
     }
 }
 
-/// Built-in plugins plus the gRPC plugins of `franzoxide.plugins.grpc`.
+/// The `franzoxide-jvm` binary: `franzoxide.jvm.command`, else next to this
+/// binary, else on the `PATH`.
+fn jvm_command(worker: &WorkerConfig) -> PathBuf {
+    if let Some(c) = &worker.jvm_command {
+        return PathBuf::from(c);
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join("franzoxide-jvm")))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("franzoxide-jvm"))
+}
+
+/// The connectors of the `plugin.path` JARs, served by a `franzoxide-jvm`
+/// process. A failure is logged, as the Kafka Connect worker logs plugins it
+/// cannot load.
+async fn jvm_plugin(worker: &WorkerConfig) -> Option<GrpcPlugin> {
+    if worker.plugin_path.is_empty() || !worker.jvm_enabled {
+        return None;
+    }
+    let command = jvm_command(worker);
+    let mut env = Vec::new();
+    if let Some(home) = &worker.jvm_home {
+        env.push(("FRANZOXIDE_JVM_HOME".to_owned(), home.clone()));
+    }
+    if !worker.jvm_options.is_empty() {
+        env.push((
+            "FRANZOXIDE_JVM_OPTIONS".to_owned(),
+            worker.jvm_options.join(" "),
+        ));
+    }
+    match GrpcPlugin::spawn_with_env(&command, &worker.plugin_path, &env).await {
+        Ok(plugin) => {
+            tracing::info!(
+                plugin_path = %worker.plugin_path.join(","),
+                connectors = plugin.descriptors().len(),
+                "loaded the connectors of plugin.path"
+            );
+            Some(plugin)
+        }
+        Err(e) => {
+            tracing::error!(
+                command = %command.display(),
+                plugin_path = %worker.plugin_path.join(","),
+                "cannot load the connectors of plugin.path: {}",
+                e.message
+            );
+            None
+        }
+    }
+}
+
+/// Built-in plugins, the connectors of `plugin.path` and the gRPC plugins
+/// of `franzoxide.plugins.grpc`.
 async fn registry(worker: Option<&WorkerConfig>) -> Result<PluginRegistry> {
     let mut registry = PluginRegistry::with_builtins();
+    if let Some(plugin) = match worker {
+        Some(w) => jvm_plugin(w).await,
+        None => None,
+    } {
+        registry.add(Arc::new(plugin));
+    }
     for address in worker
         .map(|w| w.grpc_plugins.as_slice())
         .unwrap_or_default()

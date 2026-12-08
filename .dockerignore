@@ -1,3 +1,4 @@
 target
 .git
 **/*.log
+crates/franzoxide-jvm-host/java/target

@@ -139,6 +139,15 @@ impl GrpcPlugin {
 
     /// Spawns a plugin binary, waits for its handshake line and connects.
     pub async fn spawn(bin: &std::path::Path, args: &[String]) -> ConnectResult<Self> {
+        Self::spawn_with_env(bin, args, &[]).await
+    }
+
+    /// [`GrpcPlugin::spawn`], with extra environment variables.
+    pub async fn spawn_with_env(
+        bin: &std::path::Path,
+        args: &[String],
+        env: &[(String, String)],
+    ) -> ConnectResult<Self> {
         let dir = std::env::temp_dir().join(format!(
             "franzoxide-plugin-{}-{}",
             std::process::id(),
@@ -148,6 +157,7 @@ impl GrpcPlugin {
         let socket = dir.join("plugin.sock");
         let mut child = Command::new(bin)
             .args(args)
+            .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
             .env(LISTEN_ENV, format!("unix:{}", socket.display()))
             .env(EXIT_ON_STDIN_EOF_ENV, "1")
             .stdin(Stdio::piped())

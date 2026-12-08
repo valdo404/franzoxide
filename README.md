@@ -30,6 +30,10 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
   - **FileStream** source and sink.
 - **NATS JetStream** source and sink, shipped as the `franzoxide-nats` gRPC
   plugin: deduplicated publications, exactly once from a stream to Kafka.
+- **Kafka Connect connector JARs**: with `plugin.path` set, the worker
+  starts `franzoxide-jvm`, a Rust gRPC plugin server that embeds a JVM
+  through JNI and runs the connectors of the JARs, isolated in their own
+  process and class loaders.
 - **Distributed**: workers form a group through the Kafka group protocol;
   source tasks can run exactly once (transactions, KIP-618 style).
 
@@ -61,6 +65,7 @@ curl -s localhost:8083/connector-plugins | jq
 | PostgreSQL 17 (user, password, database `franzoxide`), with `docker-compose.databases.yml` | `localhost:5432` | `postgres:5432` |
 | MySQL 8.4 (same credentials), with `docker-compose.databases.yml` | `localhost:3306` | `mysql:3306` |
 | ClickHouse (same credentials), with `docker-compose.databases.yml` | `http://localhost:8123` | `http://clickhouse:8123` |
+| Connector JARs of `$FRANZOXIDE_PLUGINS`, with `docker-compose.jvm.yml` | | `/usr/share/confluent-hub-components` in the workers |
 | franzoxide REST | `http://localhost:8083`, `:8084` | `http://franzoxide-1:8083`, `franzoxide-2:8083` |
 
 ### S3
@@ -333,6 +338,34 @@ curl -s -X PUT localhost:8083/connectors/orders-clickhouse/config \
 Each insert carries a deduplication token built from its offsets. See the
 [ClickHouse sink](crates/franzoxide-clickhouse-sink).
 
+### Kafka Connect connector JARs
+
+[`docker-compose.jvm.yml`](docker-compose.jvm.yml) runs the workers on the
+`franzoxide-jvm` image and mounts `FRANZOXIDE_PLUGINS` as their
+`plugin.path` (one directory per plugin, as for the Confluent images). By
+default it mounts the Kafka `connect-file` plugin built by Maven:
+
+```bash
+mvn -f crates/franzoxide-jvm-host/java package
+export COMPOSE_FILE=docker-compose.yml:docker-compose.jvm.yml
+docker compose up -d --build --wait
+curl -s localhost:8083/connector-plugins | jq '.[].class'   # org.apache.kafka.connect.file...
+
+curl -s -X PUT localhost:8083/connectors/orders-file/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "org.apache.kafka.connect.file.FileStreamSinkConnector",
+    "topics": "orders",
+    "file": "/var/lib/franzoxide/files/orders.txt",
+    "value.converter": "org.apache.kafka.connect.storage.StringConverter"
+  }'
+```
+
+Any other connector works the same way:
+`FRANZOXIDE_PLUGINS=$PWD/connectors docker compose up -d`, with for instance
+`connectors/debezium-postgres/*.jar`. Converters and transforms still come
+from franzoxide (the Rust implementations of the usual classes). See
+[franzoxide-jvm-host](crates/franzoxide-jvm-host).
+
 ### Managing connectors
 
 Other usual calls: `GET /connectors?expand=status`, `PUT
@@ -351,6 +384,9 @@ docker run -d --name franzoxide -p 8083:8083 \
   -e CONNECT_REST_ADVERTISED_HOST_NAME=franzoxide \
   ghcr.io/lapoule-dev/franzoxide:latest
 ```
+
+`ghcr.io/lapoule-dev/franzoxide-jvm` is the same image on a JRE 21, with
+`franzoxide-jvm` and `plugin.path=/usr/share/java,/usr/share/confluent-hub-components`.
 
 The image runs `franzoxide distributed /etc/franzoxide/worker.properties`
 ([defaults](docker/worker.properties)); `CONNECT_*` variables override it with
@@ -377,7 +413,10 @@ docker run -v $PWD/conf:/conf ghcr.io/lapoule-dev/franzoxide:latest \
 cargo build --release -p franzoxide-runtime   # target/release/franzoxide
 cargo build --release -p franzoxide-nats-connectors   # the franzoxide-nats plugin
 cargo build --release -p franzoxide-storage-sink      # the franzoxide-storage-sink plugin
+cargo build --release -p franzoxide-jvm-host          # franzoxide-jvm, for connector JARs
+mvn -f crates/franzoxide-jvm-host/java package        # its Java bridge (JDK 17+)
 docker build -t franzoxide .
+docker build --target jvm -t franzoxide-jvm .
 ```
 
 Requires a stable Rust toolchain (edition 2024) and `cmake` (librdkafka is
@@ -398,12 +437,15 @@ the Iceberg table written through the REST catalog, the rows streamed
 to the BigQuery emulator, and a round trip Kafka → JetStream → Kafka through
 the NATS gRPC plugin, objects written to the GCS emulator and Azurite, rows
 upserted into PostgreSQL and MySQL and read back by the JDBC source, and
-rows inserted into ClickHouse. `scripts/e2e.sh` starts the stack with all
-the overlays; `KEEP=1` leaves it running.
+rows inserted into ClickHouse, and the Kafka FileStream connectors run from
+their JAR (Kafka → file → Kafka). `scripts/e2e.sh` builds the Java bridge,
+starts the stack with all the overlays (the workers then run the
+`franzoxide-jvm` image); `KEEP=1` leaves it running.
 
 `cargo test` runs the connectors against live services when they are given:
 `NATS_URL`, `GCS_EMULATOR_URL`, `AZURITE_URL`, `POSTGRES_URL`, `MYSQL_URL`,
-`CLICKHOUSE_URL` (see the crates' READMEs).
+`CLICKHOUSE_URL` (see the crates' READMEs), and the JAR connectors once the
+bridge is built with Maven.
 
 ## Layout
 
@@ -422,6 +464,7 @@ the overlays; `KEEP=1` leaves it running.
 | [`franzoxide-storage-sink`](crates/franzoxide-storage-sink) | S3, GCS and Azure Blob Storage sinks |
 | [`franzoxide-jdbc-connectors`](crates/franzoxide-jdbc-connectors) | JDBC sink and source (PostgreSQL, MySQL, SQLite) |
 | [`franzoxide-clickhouse-sink`](crates/franzoxide-clickhouse-sink) | ClickHouse sink |
+| [`franzoxide-jvm-host`](crates/franzoxide-jvm-host) | `franzoxide-jvm`: Kafka Connect connector JARs over JNI, served as a gRPC plugin |
 | [`franzoxide-iceberg-sink`](crates/franzoxide-iceberg-sink) | Iceberg sink (REST, Glue, BigLake) |
 | [`franzoxide-bigquery-sink`](crates/franzoxide-bigquery-sink) | BigQuery sink |
 | [`franzoxide-nats-connectors`](crates/franzoxide-nats-connectors) | NATS JetStream source and sink (`franzoxide-nats` gRPC plugin) |

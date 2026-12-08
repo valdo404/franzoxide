@@ -400,7 +400,8 @@ pub trait SinkTask: Send {
 /// `SourceTaskContext` / `OffsetStorageReader`.
 #[derive(Clone, Default)]
 pub struct SourceTaskContext {
-    offsets: Arc<HashMap<String, Value>>,
+    /// (partition, offset) by partition key.
+    offsets: Arc<HashMap<String, (Value, Value)>>,
 }
 
 impl SourceTaskContext {
@@ -410,7 +411,7 @@ impl SourceTaskContext {
             offsets: Arc::new(
                 offsets
                     .into_iter()
-                    .map(|(p, o)| (partition_key(&p), o))
+                    .map(|(p, o)| (partition_key(&p), (p, o)))
                     .collect(),
             ),
         }
@@ -418,7 +419,14 @@ impl SourceTaskContext {
 
     /// `offsetStorageReader().offset(partition)`.
     pub fn offset(&self, partition: &Value) -> Option<Value> {
-        self.offsets.get(&partition_key(partition)).cloned()
+        self.offsets
+            .get(&partition_key(partition))
+            .map(|(_, o)| o.clone())
+    }
+
+    /// Every committed (partition, offset) pair.
+    pub fn entries(&self) -> Vec<(Value, Value)> {
+        self.offsets.values().cloned().collect()
     }
 }
 

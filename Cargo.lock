@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-arrow"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-bigquery-sink"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-clickhouse-sink"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-config"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "regex",
  "serde",
@@ -2033,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-connect-data"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2046,7 +2046,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-converters"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "apache-avro 0.23.0",
  "async-trait",
@@ -2068,7 +2068,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-datefmt"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -2077,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-file-connectors"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "franzoxide-config",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-iceberg-sink"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -2117,7 +2117,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-jdbc-connectors"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "bigdecimal",
@@ -2135,8 +2135,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "franzoxide-jvm-host"
+version = "0.7.0"
+dependencies = [
+ "async-trait",
+ "franzoxide-config",
+ "franzoxide-connect-data",
+ "franzoxide-converters",
+ "franzoxide-plugin-sdk",
+ "jni",
+ "reqwest 0.13.5",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "franzoxide-nats-connectors"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-nats",
  "async-trait",
@@ -2154,7 +2172,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-plugin-sdk"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "async-trait",
  "franzoxide-config",
@@ -2174,7 +2192,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-proto"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "prost",
  "protoc-bin-vendored",
@@ -2185,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-runtime"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2228,7 +2246,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-storage-sink"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "apache-avro 0.23.0",
  "arrow-array",
@@ -2255,7 +2273,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-transforms"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "franzoxide-config",
@@ -2490,6 +2508,12 @@ dependencies = [
  "opaque-debug",
  "polyval",
 ]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "gloo-timers"
@@ -3142,6 +3166,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4a5f13b858c8d314ee3e8f639011f7ccefe71f97f96e50151fb991f267928e2c"
 
 [[package]]
+name = "java-locator"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1877fd0f6d8ba62e01ef5d8df00c9c61c4d568f771d0d607b9d4797b5073b281"
+dependencies = [
+ "glob",
+]
+
+[[package]]
 name = "jiff"
 version = "0.2.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3255,8 +3288,10 @@ checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
 dependencies = [
  "cfg-if",
  "combine",
+ "java-locator",
  "jni-macros",
  "jni-sys",
+ "libloading",
  "log",
  "simd_cesu8",
  "thiserror",
@@ -3460,6 +3495,16 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "libloading"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d7c4b02199fee7c5d21a5ae7d8cfa79a6ef5bb2fc834d6e9058e89c825efdc55"
+dependencies = [
+ "cfg-if",
+ "windows-link",
+]
 
 [[package]]
 name = "libm"

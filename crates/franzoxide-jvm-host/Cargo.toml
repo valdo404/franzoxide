@@ -1,0 +1,29 @@
+[package]
+name = "franzoxide-jvm-host"
+description = "Runs Kafka Connect connector JARs for franzoxide workers: a gRPC plugin server embedding the JVM through JNI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[[bin]]
+name = "franzoxide-jvm"
+path = "src/main.rs"
+
+[dependencies]
+franzoxide-plugin-sdk.workspace = true
+franzoxide-connect-data.workspace = true
+franzoxide-config.workspace = true
+franzoxide-converters.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde_json.workspace = true
+jni = { version = "0.22.4", features = ["invocation"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+reqwest.workspace = true

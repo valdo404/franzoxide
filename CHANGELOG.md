@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+### Connectors
+- Kafka Connect connector JARs: `franzoxide-jvm` is a gRPC plugin server written in Rust that embeds a JVM through JNI. It finds the connectors of `plugin.path` (one class loader per plugin, child first, `ServiceLoader` manifests and class scanning) and drives them through one bridge class; Connect data crosses JNI in `JsonConverter` envelopes. Sink and source tasks, contexts (offsets, pause, resume, commit requests), `commitRecord`, committed source offsets and task reconfiguration are supported.
+- The worker starts `franzoxide-jvm` when `plugin.path` is set (`franzoxide.jvm.enabled`, `franzoxide.jvm.command`, `franzoxide.jvm.home`, `franzoxide.jvm.options`); the unused `franzoxide.jvm.mode` and `franzoxide.jvm.host.jar` keys are gone.
+
+### Docker
+- `ghcr.io/lapoule-dev/franzoxide-jvm` (Dockerfile target `jvm`): the worker on a JRE 21 with `franzoxide-jvm` and `plugin.path=/usr/share/java,/usr/share/confluent-hub-components`.
+- `docker-compose.jvm.yml` runs the workers on that image with the connectors of `FRANZOXIDE_PLUGINS`; the end to end tests run the Kafka FileStream connectors from their JAR.
+
 ## 0.6.0
 
 ### Connectors

@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -27,6 +27,7 @@ franzoxide-bigquery-sink = { path = "crates/franzoxide-bigquery-sink" }
 franzoxide-nats-connectors = { path = "crates/franzoxide-nats-connectors" }
 franzoxide-jdbc-connectors = { path = "crates/franzoxide-jdbc-connectors" }
 franzoxide-clickhouse-sink = { path = "crates/franzoxide-clickhouse-sink" }
+franzoxide-jvm-host = { path = "crates/franzoxide-jvm-host" }
 
 # Arrow and Parquet follow the versions used by iceberg-rust.
 arrow-array = "58.4"

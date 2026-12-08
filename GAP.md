@@ -92,6 +92,17 @@ Synadia and community connectors differ), so the keys are franzoxide's own
 (`nats.*`). The source runs one task per connector and does not use durable
 consumers; the sink does not wait for a reply on request subjects.
 
+## Kafka Connect connector JARs
+
+Connectors from JARs run in `franzoxide-jvm`, one process per worker. Not
+supported yet: `Connector.validate()` (validation uses the config
+definition), `errantRecordReporter()`, `exactlyOnceSupport()` and
+`alterOffsets()`, converters, transforms, predicates and config providers
+from JARs (the Rust ones are used), and `raiseError()` (logged). A class
+that is also a built-in connector resolves to the built-in one. Records
+cross JNI as JSON (`JsonConverter` envelopes), which costs more than the
+native connectors.
+
 ## Roadmap
 
 | Version | Content |
@@ -100,4 +111,5 @@ consumers; the sink does not wait for a reply on request subjects.
 | 0.4.0 | BigQuery sink (native, and over Iceberg through a REST catalog); Iceberg sink with the AWS Glue catalog |
 | 0.5.0 | NATS JetStream connectors over the gRPC plugin protocol |
 | 0.6.0 | GCS and Azure Blob Storage sinks, JDBC sink and source, ClickHouse sink |
-| later | JVM host (JNI) to run Kafka Connect JARs, cooperative rebalancing |
+| 0.7.0 | Kafka Connect connector JARs through `franzoxide-jvm` (Rust gRPC plugin server, JVM over JNI) |
+| later | Converters and transforms from JARs, cooperative rebalancing |
