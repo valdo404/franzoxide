@@ -1,0 +1,38 @@
+# Google Cloud Storage and Azure Blob Storage emulators on top of
+# docker-compose.yml, for the GCS and Azure Blob sinks.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cloud.yml up -d --build
+#
+# GCS (fake-gcs-server, bucket franzoxide): http://localhost:4443.
+# Azure (Azurite, account devstoreaccount1, container franzoxide):
+# http://localhost:10000/devstoreaccount1.
+
+services:
+  # The fork used by the object_store tests: it serves the XML API too.
+  gcs:
+    image: tustvold/fake-gcs-server@sha256:dcd3aeacc07c731f1336e90c2889be2af8626ae993ee1fe2c0ba042ebbeb5a04
+    hostname: gcs
+    command: -scheme http -port 4443 -backend memory -data /data -public-host gcs:4443
+    ports: ["4443:4443"]
+    volumes:
+      - ./docker/gcs:/data:ro
+
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    hostname: azurite
+    command: azurite-blob --blobHost 0.0.0.0 --loose --skipApiVersionCheck
+    ports: ["10000:10000"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('net').connect(10000, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  azurite-init:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    depends_on:
+      azurite:
+        condition: service_healthy
+    volumes:
+      - ./docker/azurite-init.js:/azurite-init.js:ro
+    command: node /azurite-init.js http://azurite:10000/devstoreaccount1 franzoxide
+    restart: "no"

@@ -13,13 +13,20 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
 - **Connectors as plugins**: built into the binary (native, no
   serialization), or out of process over gRPC (any language).
 - **Built-in connectors**, configured like the connectors they replace:
-  - **S3 sink** (Confluent S3 sink): JSON, Avro, Parquet, ByteArray; Default,
-    Field and time based partitioners.
+  - **S3, GCS and Azure Blob sinks** (Confluent S3, GCS and Azure Blob
+    Storage sinks): JSON, Avro, Parquet, ByteArray; Default, Field and time
+    based partitioners.
   - **Iceberg sink** (Apache Iceberg sink): REST, AWS Glue and BigLake
     catalogs, auto-creation, partitioning, schema evolution, exactly once.
   - **BigQuery sink** (WePay / Confluent BigQuery sink): streaming inserts,
     table creation and schema updates. BigQuery can also query the Iceberg
     tables written through the BigLake catalog.
+  - **JDBC** sink and source (Confluent JDBC connector) for PostgreSQL,
+    MySQL / MariaDB and SQLite, without JVM or JDBC driver: insert, upsert,
+    update and delete, table creation and evolution; bulk, incrementing and
+    timestamp source modes.
+  - **ClickHouse sink** (ClickHouse Kafka Connect sink): HTTP inserts
+    deduplicated by offsets.
   - **FileStream** source and sink.
 - **NATS JetStream** source and sink, shipped as the `franzoxide-nats` gRPC
   plugin: deduplicated publications, exactly once from a stream to Kafka.
@@ -49,6 +56,11 @@ curl -s localhost:8083/connector-plugins | jq
 | Iceberg REST catalog | `http://localhost:8181` | `http://iceberg-rest:8181`, warehouse `s3://franzoxide/warehouse` |
 | BigQuery emulator (project `franzoxide`, dataset `e2e`) | `http://localhost:9050` | `http://bigquery:9050/bigquery/v2` |
 | NATS (JetStream, monitoring on `:8222`), with `docker-compose.nats.yml` | `nats://localhost:4222` | `nats://nats:4222` |
+| GCS emulator (bucket `franzoxide`), with `docker-compose.cloud.yml` | `http://localhost:4443` | `http://gcs:4443` |
+| Azurite (container `franzoxide`), with `docker-compose.cloud.yml` | `http://localhost:10000/devstoreaccount1` | `http://azurite:10000/devstoreaccount1` |
+| PostgreSQL 17 (user, password, database `franzoxide`), with `docker-compose.databases.yml` | `localhost:5432` | `postgres:5432` |
+| MySQL 8.4 (same credentials), with `docker-compose.databases.yml` | `localhost:3306` | `mysql:3306` |
+| ClickHouse (same credentials), with `docker-compose.databases.yml` | `http://localhost:8123` | `http://clickhouse:8123` |
 | franzoxide REST | `http://localhost:8083`, `:8084` | `http://franzoxide-1:8083`, `franzoxide-2:8083` |
 
 ### S3
@@ -202,6 +214,125 @@ The sink sets `Nats-Msg-Id` to `<topic>-<partition>-<offset>`, so replayed
 records are deduplicated by the stream; the source keeps the stream sequence
 in the Connect offsets. See the [NATS connectors](crates/franzoxide-nats-connectors).
 
+### GCS and Azure Blob Storage
+
+[`docker-compose.cloud.yml`](docker-compose.cloud.yml) adds a GCS emulator
+and Azurite, each with a `franzoxide` bucket or container:
+
+```bash
+export COMPOSE_FILE=docker-compose.yml:docker-compose.cloud.yml
+docker compose up -d --build --wait
+```
+
+The GCS and Azure sinks take the settings of the S3 sink, with the keys of
+the Confluent GCS and Azure Blob Storage sinks for the store:
+
+```bash
+curl -s -X PUT localhost:8083/connectors/orders-gcs/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "io.confluent.connect.gcs.GcsSinkConnector",
+    "topics": "orders",
+    "gcs.bucket.name": "franzoxide",
+    "store.url": "http://gcs:4443",
+    "format.class": "io.confluent.connect.gcs.format.json.JsonFormat",
+    "flush.size": "2",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }'
+
+curl -s -X PUT localhost:8083/connectors/orders-azure/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "io.confluent.connect.azure.blob.AzureBlobStorageSinkConnector",
+    "topics": "orders",
+    "azblob.account.name": "devstoreaccount1",
+    "azblob.account.key": "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==",
+    "azblob.container.name": "franzoxide",
+    "store.url": "http://azurite:10000/devstoreaccount1",
+    "format.class": "io.confluent.connect.azure.storage.format.avro.AvroFormat",
+    "flush.size": "2",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }'
+```
+
+Without `store.url`, they reach Google Cloud Storage (`gcs.credentials.path`,
+`gcs.credentials.json` or the application default credentials) and
+`https://<account>.blob.core.windows.net`. See the
+[storage sinks](crates/franzoxide-storage-sink).
+
+### JDBC
+
+[`docker-compose.databases.yml`](docker-compose.databases.yml) adds
+PostgreSQL, MySQL and ClickHouse:
+
+```bash
+export COMPOSE_FILE=docker-compose.yml:docker-compose.databases.yml
+docker compose up -d --build --wait
+```
+
+Upsert the `orders` records into PostgreSQL, creating the table, then
+stream it back to Kafka:
+
+```bash
+curl -s -X PUT localhost:8083/connectors/orders-pg/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "io.confluent.connect.jdbc.JdbcSinkConnector",
+    "topics": "orders",
+    "connection.url": "jdbc:postgresql://postgres:5432/franzoxide",
+    "connection.user": "franzoxide",
+    "connection.password": "franzoxide",
+    "insert.mode": "upsert",
+    "pk.mode": "record_value",
+    "pk.fields": "id",
+    "auto.create": "true",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }'
+
+docker compose exec postgres psql -U franzoxide -c 'SELECT * FROM orders'
+
+curl -s -X PUT localhost:8083/connectors/orders-from-pg/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "io.confluent.connect.jdbc.JdbcSourceConnector",
+    "connection.url": "jdbc:postgresql://postgres:5432/franzoxide",
+    "connection.user": "franzoxide",
+    "connection.password": "franzoxide",
+    "mode": "incrementing",
+    "incrementing.column.name": "id",
+    "table.whitelist": "orders",
+    "topic.prefix": "pg-"
+  }'
+```
+
+MySQL works the same way with `jdbc:mysql://mysql:3306/franzoxide`. See the
+[JDBC connectors](crates/franzoxide-jdbc-connectors).
+
+### ClickHouse
+
+With the same overlay, create a table and sink the `orders` records into it:
+
+```bash
+docker compose exec clickhouse clickhouse-client -u franzoxide --password franzoxide -q \
+  'CREATE TABLE franzoxide.orders (id Int64, customer String) ENGINE = MergeTree ORDER BY id'
+
+curl -s -X PUT localhost:8083/connectors/orders-clickhouse/config \
+  -H 'Content-Type: application/json' -d '{
+    "connector.class": "com.clickhouse.kafka.connect.ClickHouseSinkConnector",
+    "topics": "orders",
+    "hostname": "clickhouse",
+    "port": "8123",
+    "ssl": "false",
+    "database": "franzoxide",
+    "username": "franzoxide",
+    "password": "franzoxide",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "http://schema-registry:8081"
+  }'
+```
+
+Each insert carries a deduplication token built from its offsets. See the
+[ClickHouse sink](crates/franzoxide-clickhouse-sink).
+
 ### Managing connectors
 
 Other usual calls: `GET /connectors?expand=status`, `PUT
@@ -245,6 +376,7 @@ docker run -v $PWD/conf:/conf ghcr.io/lapoule-dev/franzoxide:latest \
 ```bash
 cargo build --release -p franzoxide-runtime   # target/release/franzoxide
 cargo build --release -p franzoxide-nats-connectors   # the franzoxide-nats plugin
+cargo build --release -p franzoxide-storage-sink      # the franzoxide-storage-sink plugin
 docker build -t franzoxide .
 ```
 
@@ -264,9 +396,14 @@ Confluent console producers and check the JSON, Avro and Parquet objects
 written to SeaweedFS by nine S3 sink connectors spread over both workers,
 the Iceberg table written through the REST catalog, the rows streamed
 to the BigQuery emulator, and a round trip Kafka → JetStream → Kafka through
-the NATS gRPC plugin. `NATS_URL=nats://localhost:4222 cargo test` also runs
-the NATS connectors on both plugin transports (native and gRPC).
-`KEEP=1` leaves the stack running.
+the NATS gRPC plugin, objects written to the GCS emulator and Azurite, rows
+upserted into PostgreSQL and MySQL and read back by the JDBC source, and
+rows inserted into ClickHouse. `scripts/e2e.sh` starts the stack with all
+the overlays; `KEEP=1` leaves it running.
+
+`cargo test` runs the connectors against live services when they are given:
+`NATS_URL`, `GCS_EMULATOR_URL`, `AZURITE_URL`, `POSTGRES_URL`, `MYSQL_URL`,
+`CLICKHOUSE_URL` (see the crates' READMEs).
 
 ## Layout
 
@@ -282,7 +419,9 @@ the NATS connectors on both plugin transports (native and gRPC).
 | [`franzoxide-plugin-sdk`](crates/franzoxide-plugin-sdk) | Connector API, native and gRPC hosting |
 | [`franzoxide-proto`](crates/franzoxide-proto) | Plugin and admin protocols |
 | [`franzoxide-file-connectors`](crates/franzoxide-file-connectors) | FileStream source and sink |
-| [`franzoxide-storage-sink`](crates/franzoxide-storage-sink) | S3 sink |
+| [`franzoxide-storage-sink`](crates/franzoxide-storage-sink) | S3, GCS and Azure Blob Storage sinks |
+| [`franzoxide-jdbc-connectors`](crates/franzoxide-jdbc-connectors) | JDBC sink and source (PostgreSQL, MySQL, SQLite) |
+| [`franzoxide-clickhouse-sink`](crates/franzoxide-clickhouse-sink) | ClickHouse sink |
 | [`franzoxide-iceberg-sink`](crates/franzoxide-iceberg-sink) | Iceberg sink (REST, Glue, BigLake) |
 | [`franzoxide-bigquery-sink`](crates/franzoxide-bigquery-sink) | BigQuery sink |
 | [`franzoxide-nats-connectors`](crates/franzoxide-nats-connectors) | NATS JetStream source and sink (`franzoxide-nats` gRPC plugin) |

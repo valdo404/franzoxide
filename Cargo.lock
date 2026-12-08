@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-arrow"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-bigquery-sink"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-clickhouse-sink"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -2022,7 +2022,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-config"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "regex",
  "serde",
@@ -2033,7 +2033,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-connect-data"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2046,7 +2046,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-converters"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "apache-avro 0.23.0",
  "async-trait",
@@ -2068,7 +2068,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-datefmt"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -2077,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-file-connectors"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "franzoxide-config",
@@ -2090,7 +2090,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-iceberg-sink"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -2117,7 +2117,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-jdbc-connectors"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "bigdecimal",
@@ -2126,6 +2126,7 @@ dependencies = [
  "franzoxide-connect-data",
  "franzoxide-plugin-sdk",
  "futures",
+ "reqwest 0.13.5",
  "serde_json",
  "sqlx",
  "tokio",
@@ -2135,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-nats-connectors"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-nats",
  "async-trait",
@@ -2153,7 +2154,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-plugin-sdk"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "franzoxide-config",
@@ -2173,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-proto"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "prost",
  "protoc-bin-vendored",
@@ -2184,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-runtime"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2227,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-storage-sink"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "apache-avro 0.23.0",
  "arrow-array",
@@ -2254,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "franzoxide-transforms"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "franzoxide-config",

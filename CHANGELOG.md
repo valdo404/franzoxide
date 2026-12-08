@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+### Connectors
+- GCS and Azure Blob Storage sinks, configured like the Confluent GCS and Azure Blob Storage sinks (`io.confluent.connect.gcs.GcsSinkConnector`, `io.confluent.connect.azure.blob.AzureBlobStorageSinkConnector`): the formats, partitioners and rotation of the S3 sink.
+- `franzoxide-s3-sink` is renamed `franzoxide-storage-sink`; `franzoxide.s3.store` is still accepted next to `franzoxide.storage.store`.
+- JDBC sink and source compatible with the Confluent JDBC connector, for PostgreSQL, MySQL / MariaDB and SQLite through sqlx: insert, upsert, update and delete modes, `pk.mode`, table creation and evolution; bulk, incrementing, timestamp and timestamp+incrementing source modes with the Confluent offsets.
+- ClickHouse sink compatible with the ClickHouse Kafka Connect sink (`com.clickhouse.kafka.connect.ClickHouseSinkConnector`): `JSONEachRow` inserts over HTTP with an `insert_deduplication_token` built from the offsets, `topic2TableMap`, `clickhouseSettings`, retries by error code.
+
+### Docker
+- `docker-compose.cloud.yml` adds a GCS emulator and Azurite; `docker-compose.databases.yml` adds PostgreSQL 17, MySQL 8.4 and ClickHouse 25.8. The end to end tests cover the new connectors.
+
 ## 0.5.0
 
 ### Connectors

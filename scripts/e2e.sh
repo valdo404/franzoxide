@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # End to end test: starts the compose stack (Kafka, Schema Registry,
 # SeaweedFS, Iceberg REST, BigQuery emulator, two franzoxide workers) with
-# the NATS overlay, then runs the S3, Iceberg, BigQuery and NATS end to end
-# tests.
+# the NATS, cloud storage and database overlays, then runs the end to end
+# tests of the connectors.
 #
 #   scripts/e2e.sh            build, run, tear down
 #   KEEP=1 scripts/e2e.sh     leave the stack running
@@ -10,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Read by every docker compose call, those of the tests included.
-export COMPOSE_FILE=docker-compose.yml:docker-compose.nats.yml
+export COMPOSE_FILE=docker-compose.yml:docker-compose.nats.yml:docker-compose.cloud.yml:docker-compose.databases.yml
 
 cleanup() {
     status=$?
@@ -27,4 +27,5 @@ build=(--build)
 [ -n "${NO_BUILD:-}" ] && build=(--no-build)
 docker compose up -d "${build[@]}" --wait --wait-timeout 180
 
-FRANZOXIDE_E2E=1 cargo test --no-fail-fast -p franzoxide-storage-sink -p franzoxide-iceberg-sink -p franzoxide-bigquery-sink -p franzoxide-nats-connectors --test e2e -- --nocapture
+FRANZOXIDE_E2E=1 cargo test --no-fail-fast -p franzoxide-storage-sink -p franzoxide-iceberg-sink -p franzoxide-bigquery-sink -p franzoxide-nats-connectors \
+    -p franzoxide-jdbc-connectors -p franzoxide-clickhouse-sink --test e2e -- --nocapture

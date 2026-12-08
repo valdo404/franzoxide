@@ -37,13 +37,31 @@ well as the Confluent Avro, JSON Schema and Protobuf converters. The AWS Glue
 Schema Registry is not supported. Custom Java converters and transforms need
 the JVM host (planned).
 
-## S3 sink
+## S3, GCS and Azure Blob Storage sinks
 
 Compatible with the Confluent S3 sink configuration for the JSON, Avro,
 Parquet and ByteArray formats and the Default, Field, TimeBased, Hourly and
 Daily partitioners. Not supported: the `Hive` integration, server side
 encryption settings, `s3.part.size` (objects are written in one request), the
-`ORC` format and keys or headers written next to the values.
+`ORC` format and keys or headers written next to the values. The GCS and Azure
+sinks share this code and these limits; Azure supports account keys and SAS
+tokens (not Azure AD), GCS service account keys and application default
+credentials.
+
+## JDBC connectors
+
+PostgreSQL, MySQL / MariaDB and SQLite only, through sqlx: other databases
+(Oracle, SQL Server, DB2...) need the JVM host. The source needs
+`table.whitelist` or `query` (no table discovery) and has no
+`numeric.mapping`. The sink's `auto.create` maps arrays, maps and structs to
+JSON columns where the Confluent sink fails.
+
+## ClickHouse sink
+
+Inserts go over HTTP as `JSONEachRow`; the native protocol, `RowBinary`,
+the KeeperMap exactly once state (`exactlyOnce=true`) and table creation are
+not supported. Retried inserts are deduplicated by token; records consumed
+again after a restart are not.
 
 ## Iceberg sink
 
@@ -81,4 +99,5 @@ consumers; the sink does not wait for a reply on request subjects.
 | 0.3.0 | Distributed runtime, REST and gRPC admin APIs, Confluent converters, SMTs, S3 sink, Docker images |
 | 0.4.0 | BigQuery sink (native, and over Iceberg through a REST catalog); Iceberg sink with the AWS Glue catalog |
 | 0.5.0 | NATS JetStream connectors over the gRPC plugin protocol |
+| 0.6.0 | GCS and Azure Blob Storage sinks, JDBC sink and source, ClickHouse sink |
 | later | JVM host (JNI) to run Kafka Connect JARs, cooperative rebalancing |

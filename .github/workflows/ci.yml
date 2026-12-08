@@ -30,11 +30,38 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: NATS server (JetStream) for the NATS connector tests
-        run: docker run -d --name nats -p 4222:4222 nats:2.12 -js
+      - name: Services for the connector tests
+        run: |
+          docker run -d --name nats -p 4222:4222 nats:2.12 -js
+          docker run -d --name gcs -p 4443:4443 \
+            tustvold/fake-gcs-server@sha256:dcd3aeacc07c731f1336e90c2889be2af8626ae993ee1fe2c0ba042ebbeb5a04 \
+            -scheme http -backend memory -public-host localhost:4443
+          docker run -d --name azurite -p 10000:10000 -v "$PWD/docker:/init:ro" \
+            mcr.microsoft.com/azure-storage/azurite:3.35.0 azurite-blob --blobHost 0.0.0.0 --loose
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_USER=franzoxide \
+            -e POSTGRES_PASSWORD=franzoxide -e POSTGRES_DB=franzoxide postgres:17-alpine
+          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=franzoxide \
+            -e MYSQL_DATABASE=franzoxide -e MYSQL_USER=franzoxide -e MYSQL_PASSWORD=franzoxide mysql:8.4
+          docker run -d --name clickhouse -p 8123:8123 -e CLICKHOUSE_USER=franzoxide \
+            -e CLICKHOUSE_PASSWORD=franzoxide -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 \
+            clickhouse/clickhouse-server:25.8-alpine
+          for i in $(seq 60); do
+            curl -sf -X POST localhost:4443/storage/v1/b -H 'content-type: application/json' \
+              -d '{"name":"franzoxide"}' >/dev/null && break; sleep 1
+          done
+          for i in $(seq 60); do
+            docker exec azurite node /init/azurite-init.js http://127.0.0.1:10000/devstoreaccount1 franzoxide && break; sleep 1
+          done
       - name: Test
         env:
           NATS_URL: nats://localhost:4222
+          GCS_EMULATOR_URL: http://localhost:4443
+          AZURITE_URL: http://localhost:10000/devstoreaccount1
+          POSTGRES_URL: jdbc:postgresql://localhost:5432/franzoxide?user=franzoxide&password=franzoxide
+          MYSQL_URL: jdbc:mysql://franzoxide:franzoxide@localhost:3306/franzoxide
+          CLICKHOUSE_URL: http://localhost:8123
+          CLICKHOUSE_USER: franzoxide
+          CLICKHOUSE_PASSWORD: franzoxide
         run: cargo test --workspace --locked
 
   e2e:
@@ -56,5 +83,5 @@ jobs:
           tags: ghcr.io/lapoule-dev/franzoxide:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: S3, Iceberg, BigQuery and NATS connectors
+      - name: Connectors (S3, GCS, Azure, Iceberg, BigQuery, NATS, JDBC, ClickHouse)
         run: NO_BUILD=1 scripts/e2e.sh

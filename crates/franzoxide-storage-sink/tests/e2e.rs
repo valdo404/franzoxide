@@ -427,3 +427,94 @@ async fn confluent_payloads_to_s3() {
         eprintln!("ok {name}: {key}");
     }
 }
+
+const AZURITE_KEY: &str =
+    "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
+
+/// A GCS object through the JSON API of fake-gcs-server.
+async fn wait_gcs_object(http: &reqwest::Client, connector: &str, key: &str) -> Bytes {
+    let name: String = url::form_urlencoded::byte_serialize(key.as_bytes()).collect();
+    let url = format!("http://localhost:4443/storage/v1/b/{BUCKET}/o/{name}?alt=media");
+    for _ in 0..120 {
+        if let Ok(r) = http.get(&url).send().await
+            && r.status().is_success()
+        {
+            return r.bytes().await.expect("object body");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    panic!("gs://{BUCKET}/{key} was not written by {connector}");
+}
+
+/// The Avro payload sunk as JSON to GCS (docker-compose.cloud.yml).
+#[tokio::test]
+async fn avro_to_gcs_and_azure() {
+    if std::env::var_os("FRANZOXIDE_E2E").is_none() {
+        eprintln!("skipped: set FRANZOXIDE_E2E=1 with the compose stack up (scripts/e2e.sh)");
+        return;
+    }
+    let run = chrono::Utc::now().timestamp_millis();
+    let http = reqwest::Client::new();
+    let payload = &PAYLOADS[0];
+    let topic = format!("e2e-cloud-{run}");
+    produce(payload, &topic);
+    let dir = format!("e2e-cloud-{run}");
+    let common = json!({
+        "tasks.max": "1",
+        "topics": topic,
+        "topics.dir": dir,
+        "flush.size": RECORDS.to_string(),
+        "value.converter": payload.converter,
+        "value.converter.schema.registry.url": "http://schema-registry:8081",
+    });
+    let with = |extra: Value| {
+        let mut c = common.clone();
+        c.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        c
+    };
+    create_connector(
+        &http,
+        WORKERS[0],
+        &format!("e2e-gcs-{run}"),
+        with(json!({
+            "connector.class": "io.confluent.connect.gcs.GcsSinkConnector",
+            "gcs.bucket.name": BUCKET,
+            "store.url": "http://gcs:4443",
+            "format.class": "io.confluent.connect.gcs.format.json.JsonFormat",
+        })),
+    )
+    .await;
+    create_connector(
+        &http,
+        WORKERS[1],
+        &format!("e2e-azure-{run}"),
+        with(json!({
+            "connector.class": "io.confluent.connect.azure.blob.AzureBlobStorageSinkConnector",
+            "azblob.account.name": "devstoreaccount1",
+            "azblob.account.key": AZURITE_KEY,
+            "azblob.container.name": BUCKET,
+            "store.url": "http://azurite:10000/devstoreaccount1",
+            "format.class": "io.confluent.connect.azure.blob.format.json.JsonFormat",
+        })),
+    )
+    .await;
+
+    let key = format!("{dir}/{topic}/partition=0/{topic}+0+0000000000.json");
+    let gcs = wait_gcs_object(&http, &format!("e2e-gcs-{run}"), &key).await;
+    check("gcs", &decode("json", gcs));
+    eprintln!("ok gcs: {key}");
+
+    let azure = object_store::azure::MicrosoftAzureBuilder::new()
+        .with_account("devstoreaccount1")
+        .with_access_key(AZURITE_KEY)
+        .with_container_name(BUCKET)
+        .with_endpoint("http://localhost:10000/devstoreaccount1".into())
+        .with_allow_http(true)
+        .build()
+        .expect("azure client");
+    let bytes = wait_object(&azure, &http, &format!("e2e-azure-{run}"), &key).await;
+    check("azure", &decode("json", bytes));
+    eprintln!("ok azure: {key}");
+}

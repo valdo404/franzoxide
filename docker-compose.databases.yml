@@ -1,0 +1,50 @@
+# PostgreSQL, MySQL and ClickHouse on top of docker-compose.yml, for the
+# JDBC and ClickHouse connectors.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.databases.yml up -d --build
+#
+# User and password franzoxide everywhere, database franzoxide:
+# PostgreSQL localhost:5432, MySQL localhost:3306, ClickHouse HTTP
+# http://localhost:8123.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    hostname: postgres
+    environment:
+      POSTGRES_USER: franzoxide
+      POSTGRES_PASSWORD: franzoxide
+      POSTGRES_DB: franzoxide
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "franzoxide"]
+      interval: 2s
+      retries: 30
+
+  mysql:
+    image: mysql:8.4
+    hostname: mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: franzoxide
+      MYSQL_DATABASE: franzoxide
+      MYSQL_USER: franzoxide
+      MYSQL_PASSWORD: franzoxide
+    ports: ["3306:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufranzoxide", "-pfranzoxide"]
+      interval: 2s
+      retries: 60
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    hostname: clickhouse
+    environment:
+      CLICKHOUSE_DB: franzoxide
+      CLICKHOUSE_USER: franzoxide
+      CLICKHOUSE_PASSWORD: franzoxide
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports: ["8123:8123"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 2s
+      retries: 30
