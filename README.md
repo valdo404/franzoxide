@@ -11,7 +11,8 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
   Confluent Avro, JSON Schema and Protobuf converters with Schema Registry;
   the standard `org.apache.kafka.connect.transforms.*` and predicates.
 - **Connectors as plugins**: built into the binary (native, no
-  serialization), or out of process over gRPC (any language).
+  serialization), out of process over gRPC (any language), or existing
+  Kafka Connect JARs run by `franzoxide-jvm`.
 - **Built-in connectors**, configured like the connectors they replace:
   - **S3, GCS and Azure Blob sinks** (Confluent S3, GCS and Azure Blob
     Storage sinks): JSON, Avro, Parquet, ByteArray; Default, Field and time
@@ -37,13 +38,66 @@ A Kafka Connect compatible runtime written in Rust. The name joins "Franz"
 - **Distributed**: workers form a group through the Kafka group protocol;
   source tasks can run exactly once (transactions, KIP-618 style).
 
+## Architecture
+
+```mermaid
+flowchart LR
+    clients["kcctl, UIs, Terraform"] -->|"REST :8083"| rest
+    admin["gRPC clients"] -->|"admin API"| grpc
+
+    subgraph worker["franzoxide worker (Rust)"]
+        rest["REST API"] --> herder
+        grpc["gRPC admin API"] --> herder
+        herder["Herder<br/>group membership, assignment"]
+        herder --> tasks["Task runners<br/>sink: consumer group connect-&lt;name&gt;<br/>source: producer, transactions"]
+        tasks --> conv["Converters and SMTs<br/>JSON, Avro, Protobuf, JSON Schema"]
+        conv --> host["Plugin host"]
+        host --> native["Built-in connectors<br/>S3, GCS, Azure, Iceberg, BigQuery,<br/>JDBC, ClickHouse, FileStream"]
+    end
+
+    subgraph kafka["Kafka"]
+        internal[("connect-configs<br/>connect-offsets<br/>connect-status")]
+        topics[("data topics")]
+    end
+
+    herder <-->|"Kafka Connect record formats"| internal
+    tasks <--> topics
+    conv <-.-> sr["Schema Registry"]
+
+    host -->|"gRPC over UDS"| nats["franzoxide-nats<br/>NATS JetStream connectors"]
+    host -->|"gRPC over UDS"| jvm
+
+    subgraph jvmproc["franzoxide-jvm process"]
+        jvm["gRPC plugin server (Rust)"] -->|"JNI"| bridge["JVM: Bridge"]
+        bridge --> jars["Connector JARs of plugin.path<br/>one class loader per plugin"]
+    end
+```
+
+A worker runs every connector behind the same plugin protocol:
+
+- **Built-in connectors** are called in process, without serialization.
+- **gRPC plugins** are other processes that the worker spawns or reaches:
+  `franzoxide-nats`, or plugins written in any language.
+- **Kafka Connect JARs** run in `franzoxide-jvm`. This Rust plugin server
+  embeds the JVM, so a JVM failure does not take the worker down.
+
+The converters and SMTs always run in the worker, so plugins receive
+structured Connect data (schema and value), not bytes.
+
 ## Running with Docker
 
 ### The compose stack
 
 [`docker-compose.yml`](docker-compose.yml) starts Kafka (KRaft), the
 Confluent Schema Registry, SeaweedFS (S3), an Iceberg REST catalog, a
-BigQuery emulator and two franzoxide workers forming one Connect cluster:
+BigQuery emulator and two franzoxide workers forming one Connect cluster.
+Optional overlays add other services:
+
+- `docker-compose.nats.yml`: NATS JetStream;
+- `docker-compose.cloud.yml`: GCS and Azure emulators;
+- `docker-compose.databases.yml`: PostgreSQL, MySQL and ClickHouse;
+- `docker-compose.jvm.yml`: runs the workers on the image with connector
+  JARs.
 
 ```bash
 docker compose up -d --build --wait
@@ -420,7 +474,8 @@ docker build --target jvm -t franzoxide-jvm .
 ```
 
 Requires a stable Rust toolchain (edition 2024) and `cmake` (librdkafka is
-built from source). Behind a TLS intercepting proxy, pass its CA to the image
+built from source). The Java bridge of `franzoxide-jvm` needs a JDK 17+ and
+Maven. Behind a TLS intercepting proxy, pass its CA to the image
 build with `--secret id=ca,src=/path/to/ca.crt`.
 
 ## Tests

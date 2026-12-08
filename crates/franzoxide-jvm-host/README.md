@@ -7,8 +7,25 @@ of `plugin.path`, and serves them over the plugin protocol like any other
 gRPC plugin. A crash or an `OutOfMemoryError` of the JVM does not take the
 worker down: the worker only loses the connectors of that process.
 
-```
-franzoxide worker ──gRPC (UDS)──► franzoxide-jvm (Rust) ──JNI──► JVM: Bridge → connector JARs
+```mermaid
+sequenceDiagram
+    participant W as franzoxide worker
+    participant H as franzoxide-jvm (Rust)
+    participant B as JVM: Bridge
+    participant C as Connector JAR
+    W->>H: spawn with plugin.path
+    H->>B: JNI: call("init", plugin.path)
+    B->>C: one class loader per plugin, scan
+    B-->>H: connector descriptors
+    H-->>W: handshake, Describe (gRPC over UDS)
+    W->>H: SinkTask.put(records)
+    H->>B: call("sink.put", JsonConverter envelopes)
+    B->>C: SinkTask.put(SinkRecords)
+    B-->>H: ok, context actions
+    H-->>W: response
+    C--)B: requestTaskReconfiguration()
+    B--)H: native callback
+    H--)W: reconfiguration event
 ```
 
 The Java side is one bridge class, `io.franzoxide.jvm.Bridge`, with a single
