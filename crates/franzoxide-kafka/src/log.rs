@@ -187,38 +187,55 @@ impl TopicLog for KafkaLog {
         let started = tokio::time::Instant::now();
         // One batched ListOffsets per bound (-2 earliest, -1 latest), like
         // `Consumer.endOffsets`, instead of a round trip per partition.
-        let ends = tokio::task::spawn_blocking(move || {
-            let bound = |offset: Offset| {
-                let mut tpl = TopicPartitionList::new();
-                for p in &partitions {
-                    tpl.add_partition_offset(&topic, *p, offset)
+        // A topic just created may not have its leaders yet: retry until the
+        // deadline.
+        let deadline = started + timeout;
+        let ends = loop {
+            let (consumer, topic, partitions) =
+                (consumer.clone(), topic.clone(), partitions.clone());
+            let fetched = tokio::task::spawn_blocking(move || {
+                let bound = |offset: Offset| {
+                    let mut tpl = TopicPartitionList::new();
+                    for p in &partitions {
+                        tpl.add_partition_offset(&topic, *p, offset)
+                            .map_err(|e| kafka_err(&topic, e))?;
+                    }
+                    let listed = consumer
+                        .offsets_for_times(tpl, timeout)
                         .map_err(|e| kafka_err(&topic, e))?;
+                    listed
+                        .elements()
+                        .iter()
+                        .map(|e| {
+                            e.error().map_err(|err| kafka_err(&topic, err))?;
+                            match e.offset() {
+                                Offset::Offset(o) => Ok((e.partition(), o)),
+                                other => {
+                                    Err(kafka_err(&topic, format!("unexpected offset {other:?}")))
+                                }
+                            }
+                        })
+                        .collect::<StoreResult<BTreeMap<i32, i64>>>()
+                };
+                let low = bound(Offset::Beginning)?;
+                let high = bound(Offset::End)?;
+                Ok::<_, StoreError>(
+                    high.into_iter()
+                        .map(|(p, h)| (p, low.get(&p).copied().unwrap_or(0), h))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .await
+            .map_err(|e| kafka_err(&self.topic, e))?;
+            match fetched {
+                Ok(ends) => break ends,
+                Err(e) if tokio::time::Instant::now() < deadline => {
+                    tracing::debug!(topic = %self.topic, "cannot fetch watermarks yet: {e}");
+                    tokio::time::sleep(Duration::from_millis(200)).await;
                 }
-                let listed = consumer
-                    .offsets_for_times(tpl, timeout)
-                    .map_err(|e| kafka_err(&topic, e))?;
-                listed
-                    .elements()
-                    .iter()
-                    .map(|e| {
-                        e.error().map_err(|err| kafka_err(&topic, err))?;
-                        match e.offset() {
-                            Offset::Offset(o) => Ok((e.partition(), o)),
-                            other => Err(kafka_err(&topic, format!("unexpected offset {other:?}"))),
-                        }
-                    })
-                    .collect::<StoreResult<BTreeMap<i32, i64>>>()
-            };
-            let low = bound(Offset::Beginning)?;
-            let high = bound(Offset::End)?;
-            Ok::<_, StoreError>(
-                high.into_iter()
-                    .map(|(p, h)| (p, low.get(&p).copied().unwrap_or(0), h))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .await
-        .map_err(|e| kafka_err(&self.topic, e))??;
+                Err(e) => return Err(e),
+            }
+        };
 
         tracing::trace!(topic = %self.topic, ?ends, "watermarks fetched");
         let pending = |position: &LogPosition| {

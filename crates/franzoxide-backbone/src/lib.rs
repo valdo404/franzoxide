@@ -121,6 +121,9 @@ pub trait Backbone: Send + Sync {
     /// Identifies the cluster, as `GET /` reports it (`kafka_cluster_id`).
     async fn cluster_id(&self) -> BackboneResult<String>;
 
+    /// Creates the internal log if it does not exist.
+    async fn create_log(&self, spec: &LogSpec) -> BackboneResult<()>;
+
     /// Creates the internal log if it does not exist, then opens it.
     async fn open_log(&self, spec: &LogSpec) -> BackboneResult<Arc<dyn TopicLog>>;
 

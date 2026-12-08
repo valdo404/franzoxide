@@ -221,6 +221,18 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
     tracing::info!(backbone = backbone.name(), %cluster, %worker_id, "starting franzoxide {}", env!("CARGO_PKG_VERSION"));
 
     let registry = Arc::new(registry(Some(&worker)).await?);
+    // Source offsets always live in the offsets log, created up front like
+    // the Java worker does, before any task reads it.
+    let offsets = &worker.storage.offsets;
+    backbone
+        .create_log(&LogSpec {
+            topic: offsets.name.clone(),
+            partitions: offsets.partitions,
+            replication: offsets.replication,
+        })
+        .await
+        .with_context(|| format!("cannot create the internal log {}", offsets.name))?;
+
     let (group, configs, statuses): (Box<dyn GroupClient>, _, _) = match worker.mode {
         WorkerMode::Distributed => {
             let group = backbone.group_member(&GroupSpec {

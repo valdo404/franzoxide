@@ -80,8 +80,12 @@ impl Backbone for KafkaBackbone {
         .map_err(BackboneError::other)?
     }
 
+    async fn create_log(&self, spec: &LogSpec) -> BackboneResult<()> {
+        ensure_topic(&self.admin, &spec.topic, spec.partitions, spec.replication).await
+    }
+
     async fn open_log(&self, spec: &LogSpec) -> BackboneResult<Arc<dyn TopicLog>> {
-        ensure_topic(&self.admin, &spec.topic, spec.partitions, spec.replication).await?;
+        self.create_log(spec).await?;
         Ok(Arc::new(
             KafkaLog::open(&self.producer, &self.consumer, &spec.topic).await?,
         ))

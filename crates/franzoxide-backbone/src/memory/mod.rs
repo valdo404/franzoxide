@@ -247,6 +247,11 @@ impl Backbone for MemoryBackbone {
         Ok(NAME.to_owned())
     }
 
+    async fn create_log(&self, spec: &LogSpec) -> BackboneResult<()> {
+        self.topic(&spec.topic, spec.partitions);
+        Ok(())
+    }
+
     async fn open_log(&self, spec: &LogSpec) -> BackboneResult<Arc<dyn TopicLog>> {
         Ok(Arc::new(MemoryLog {
             topic: self.topic(&spec.topic, spec.partitions),
