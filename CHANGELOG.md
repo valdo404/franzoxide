@@ -12,6 +12,7 @@
 
 ### Build
 - Minimum Rust version 1.95.
+- The repository moved to `lapoule-dev/franzoxide`; images are published as `ghcr.io/lapoule-dev/franzoxide`.
 
 ## 0.4.0
 

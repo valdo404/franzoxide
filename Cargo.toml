@@ -9,7 +9,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 authors = ["Laurent Valdes"]
-repository = "https://github.com/valdo404/franzoxide"
+repository = "https://github.com/lapoule-dev/franzoxide"
 
 [workspace.dependencies]
 franzoxide-proto = { path = "crates/franzoxide-proto" }

@@ -218,7 +218,7 @@ docker run -d --name franzoxide -p 8083:8083 \
   -e CONNECT_OFFSET_STORAGE_TOPIC=my-connect-offsets \
   -e CONNECT_STATUS_STORAGE_TOPIC=my-connect-status \
   -e CONNECT_REST_ADVERTISED_HOST_NAME=franzoxide \
-  ghcr.io/valdo404/franzoxide:latest
+  ghcr.io/lapoule-dev/franzoxide:latest
 ```
 
 The image runs `franzoxide distributed /etc/franzoxide/worker.properties`
@@ -233,7 +233,7 @@ docker run -v $PWD/connect-distributed.properties:/etc/franzoxide/worker.propert
 Standalone mode takes connector files after the worker file:
 
 ```bash
-docker run -v $PWD/conf:/conf ghcr.io/valdo404/franzoxide:latest \
+docker run -v $PWD/conf:/conf ghcr.io/lapoule-dev/franzoxide:latest \
   standalone /conf/worker.properties /conf/orders-s3.properties
 ```
 

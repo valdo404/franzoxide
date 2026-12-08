@@ -11,7 +11,7 @@
 
 x-worker: &worker
   build: .
-  image: ghcr.io/valdo404/franzoxide:local
+  image: ghcr.io/lapoule-dev/franzoxide:local
   depends_on:
     kafka:
       condition: service_healthy
