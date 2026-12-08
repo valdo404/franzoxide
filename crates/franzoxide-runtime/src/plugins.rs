@@ -73,6 +73,10 @@ impl PluginRegistry {
             "bigquery-sink",
             franzoxide_bigquery_sink::bundle(),
         )));
+        r.add(Arc::new(NativePlugin::new(
+            "jdbc-connectors",
+            franzoxide_jdbc_connectors::bundle(),
+        )));
         r
     }
 
@@ -162,7 +166,13 @@ mod tests {
             Some("io.confluent.connect.azure.blob.AzureBlobStorageSinkConnector")
         );
         let list = r.list();
-        assert_eq!(list.len(), 7);
+        assert_eq!(
+            r.resolve("JdbcSinkConnector")
+                .map(|c| c.class().to_string())
+                .as_deref(),
+            Some("io.confluent.connect.jdbc.JdbcSinkConnector")
+        );
+        assert_eq!(list.len(), 9);
         assert_eq!(list[0].connector_type, "sink");
         assert_eq!(list[0].transport, "native");
     }
