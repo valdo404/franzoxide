@@ -1,0 +1,23 @@
+[package]
+name = "franzoxide-sql-state"
+description = "SQL state store of Franzoxide: internal logs and group coordination in PostgreSQL, MySQL or SQLite, apart from the backbone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+readme = "README.md"
+
+[dependencies]
+franzoxide-backbone.workspace = true
+franzoxide-config.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "any", "postgres", "mysql", "sqlite"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+uuid.workspace = true

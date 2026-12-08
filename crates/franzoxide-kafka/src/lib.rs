@@ -20,7 +20,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use franzoxide_backbone::{
     Backbone, BackboneError, BackboneResult, ConsumerSpec, GroupClient, GroupSpec, LogSpec,
-    ProducerSpec, StreamConsumer, StreamProducer, TopicLog,
+    ProducerSpec, StateStore, StreamConsumer, StreamProducer, TopicLog,
 };
 use franzoxide_config::ConfigMap;
 use rdkafka::consumer::{BaseConsumer, Consumer};
@@ -61,23 +61,9 @@ impl KafkaBackbone {
 }
 
 #[async_trait]
-impl Backbone for KafkaBackbone {
+impl StateStore for KafkaBackbone {
     fn name(&self) -> &'static str {
         "kafka"
-    }
-
-    async fn cluster_id(&self) -> BackboneResult<String> {
-        let consumer: BaseConsumer = client_config(&self.admin)
-            .create()
-            .map_err(BackboneError::other)?;
-        tokio::task::spawn_blocking(move || {
-            consumer
-                .client()
-                .fetch_cluster_id(Duration::from_secs(30))
-                .ok_or_else(|| BackboneError::other("cannot reach the Kafka cluster"))
-        })
-        .await
-        .map_err(BackboneError::other)?
     }
 
     async fn create_log(&self, spec: &LogSpec) -> BackboneResult<()> {
@@ -102,6 +88,27 @@ impl Backbone for KafkaBackbone {
             protocol_type: spec.protocol_type.clone(),
             protocol: spec.protocol.clone(),
         })))
+    }
+}
+
+#[async_trait]
+impl Backbone for KafkaBackbone {
+    fn name(&self) -> &'static str {
+        "kafka"
+    }
+
+    async fn cluster_id(&self) -> BackboneResult<String> {
+        let consumer: BaseConsumer = client_config(&self.admin)
+            .create()
+            .map_err(BackboneError::other)?;
+        tokio::task::spawn_blocking(move || {
+            consumer
+                .client()
+                .fetch_cluster_id(Duration::from_secs(30))
+                .ok_or_else(|| BackboneError::other("cannot reach the Kafka cluster"))
+        })
+        .await
+        .map_err(BackboneError::other)?
     }
 
     async fn consumer(&self, spec: &ConsumerSpec) -> BackboneResult<Box<dyn StreamConsumer>> {

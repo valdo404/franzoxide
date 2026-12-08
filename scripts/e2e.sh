@@ -7,10 +7,12 @@
 #   scripts/e2e.sh            build, run, tear down
 #   KEEP=1 scripts/e2e.sh     leave the stack running
 #   NO_BUILD=1 scripts/e2e.sh use the already built image
+#   STATE=1 scripts/e2e.sh    keep the workers' state in PostgreSQL
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Read by every docker compose call, those of the tests included.
 export COMPOSE_FILE=docker-compose.yml:docker-compose.nats.yml:docker-compose.cloud.yml:docker-compose.databases.yml:docker-compose.jvm.yml
+[ -n "${STATE:-}" ] && COMPOSE_FILE="$COMPOSE_FILE:docker-compose.state.yml"
 
 cleanup() {
     status=$?

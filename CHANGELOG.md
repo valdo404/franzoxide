@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+### State stores
+- The backbone traits come in two roles: a `StateStore` keeps the worker's state (internal logs through `TopicLog`, the group of workers through `GroupClient`); a `Backbone` carries the records (`StreamConsumer`, `StreamProducer`). Kafka and the in-memory backbone implement both.
+- `franzoxide.state` (`[state]` in TOML) keeps the state apart from the backbone; by default it stays on the backbone, as before.
+- `franzoxide-sql-state`: a state store in PostgreSQL, MySQL / MariaDB or SQLite (sqlx). Logs are tables numbered by a per-log counter, compacted by key; the group of workers is coordinated in transactions on the group row, with Kafka's semantics (rebalances, generations, session timeout).
+- `exactly.once.source.support=enabled` requires the state on the backbone, where source offsets are written in the producer transactions.
+
+### Docker
+- `docker-compose.state.yml` keeps the workers' state in PostgreSQL; `STATE=1 scripts/e2e.sh` runs the end to end tests that way.
+
 ## 0.8.0
 
 Franzoxide resembles Kafka Connect, but the resemblance is incidental: Kafka

@@ -17,9 +17,19 @@
 //! - [`StreamProducer`]: the records written by a source task, with
 //!   transactions where the backbone has them.
 //!
-//! A [`Backbone`] creates them. [`MemoryBackbone`] keeps everything in the
-//! process, for tests and single-process setups; `franzoxide-kafka`
-//! implements the traits over Kafka.
+//! The traits come in two roles, provided by two separate objects:
+//!
+//! - a [`StateStore`] keeps the worker's state: it opens the internal logs
+//!   ([`TopicLog`]) and coordinates the group of workers ([`GroupClient`]);
+//! - a [`Backbone`] carries the records: it creates the consumers
+//!   ([`StreamConsumer`]) and producers ([`StreamProducer`]) of the tasks.
+//!
+//! A message system with durable logs and a coordinator implements both
+//! (Kafka, the in-memory backbone); the state can also live elsewhere, in a
+//! SQL database (`franzoxide-sql-state`), for backbones that carry records
+//! but keep no state well (NATS core, Redis...). [`MemoryBackbone`] keeps
+//! everything in the process, for tests and single-process setups;
+//! `franzoxide-kafka` implements both roles over Kafka.
 
 pub mod group;
 pub mod log;
@@ -112,14 +122,12 @@ pub struct ProducerSpec {
     pub transactional_id: Option<String>,
 }
 
-/// A message system a worker runs on.
+/// Where a worker keeps its state: the internal logs (connector configs,
+/// source offsets, statuses) and the group of workers.
 #[async_trait]
-pub trait Backbone: Send + Sync {
-    /// Short name (`kafka`, `memory`...), for logs and errors.
+pub trait StateStore: Send + Sync {
+    /// Short name (`kafka`, `memory`, `postgres`...), for logs and errors.
     fn name(&self) -> &'static str;
-
-    /// Identifies the cluster, as `GET /` reports it (`kafka_cluster_id`).
-    async fn cluster_id(&self) -> BackboneResult<String>;
 
     /// Creates the internal log if it does not exist.
     async fn create_log(&self, spec: &LogSpec) -> BackboneResult<()>;
@@ -129,6 +137,16 @@ pub trait Backbone: Send + Sync {
 
     /// A member of the group of workers.
     fn group_member(&self, spec: &GroupSpec) -> BackboneResult<Box<dyn GroupClient>>;
+}
+
+/// The message system that carries the records of the tasks.
+#[async_trait]
+pub trait Backbone: Send + Sync {
+    /// Short name (`kafka`, `memory`...), for logs and errors.
+    fn name(&self) -> &'static str;
+
+    /// Identifies the cluster, as `GET /` reports it (`kafka_cluster_id`).
+    async fn cluster_id(&self) -> BackboneResult<String>;
 
     /// A consumer for a sink task, subscribed as asked.
     async fn consumer(&self, spec: &ConsumerSpec) -> BackboneResult<Box<dyn StreamConsumer>>;

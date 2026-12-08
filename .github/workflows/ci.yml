@@ -69,6 +69,8 @@ jobs:
           CLICKHOUSE_URL: http://localhost:8123
           CLICKHOUSE_USER: franzoxide
           CLICKHOUSE_PASSWORD: franzoxide
+          FRANZOXIDE_TEST_POSTGRES_URL: postgres://franzoxide:franzoxide@localhost:5432/franzoxide
+          FRANZOXIDE_TEST_MYSQL_URL: mysql://franzoxide:franzoxide@localhost:3306/franzoxide
         run: cargo test --workspace --locked
 
   e2e:

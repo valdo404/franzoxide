@@ -22,7 +22,7 @@ use crate::log::partition_for;
 use crate::{
     Backbone, BackboneError, BackboneResult, ConsumerSpec, Delivered, GroupClient, GroupSpec,
     LogPosition, LogRecord, LogSpec, OutgoingRecord, Polled, ProducerSpec, Rebalance, Record,
-    StreamConsumer, StreamProducer, Subscription, TopicLog,
+    StateStore, StreamConsumer, StreamProducer, Subscription, TopicLog,
 };
 
 const NAME: &str = "memory";
@@ -238,13 +238,9 @@ impl MemoryBackbone {
 }
 
 #[async_trait]
-impl Backbone for MemoryBackbone {
+impl StateStore for MemoryBackbone {
     fn name(&self) -> &'static str {
         NAME
-    }
-
-    async fn cluster_id(&self) -> BackboneResult<String> {
-        Ok(NAME.to_owned())
     }
 
     async fn create_log(&self, spec: &LogSpec) -> BackboneResult<()> {
@@ -268,6 +264,17 @@ impl Backbone for MemoryBackbone {
             .or_insert_with(|| MemoryCoordinator::new(spec.session_timeout, spec.rebalance_timeout))
             .clone();
         Ok(Box::new(coordinator.client()))
+    }
+}
+
+#[async_trait]
+impl Backbone for MemoryBackbone {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    async fn cluster_id(&self) -> BackboneResult<String> {
+        Ok(NAME.to_owned())
     }
 
     async fn consumer(&self, spec: &ConsumerSpec) -> BackboneResult<Box<dyn StreamConsumer>> {

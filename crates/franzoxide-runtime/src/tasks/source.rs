@@ -1,7 +1,7 @@
 //! `WorkerSourceTask` / `ExactlyOnceWorkerSourceTask`: poll, transforms,
 //! conversion, produce through the backbone; source offsets go to the
 //! offsets log in the Kafka Connect format (in the producer transaction
-//! with exactly-once support).
+//! with exactly-once support, which needs the state on the backbone).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -105,7 +105,7 @@ impl Runner {
         let worker = ctx.worker.clone();
         let offsets_topic = worker.storage.offsets.name.clone();
         let log = tri!(
-            ctx.backbone
+            ctx.state
                 .open_log(&LogSpec {
                     topic: offsets_topic.clone(),
                     partitions: worker.storage.offsets.partitions,

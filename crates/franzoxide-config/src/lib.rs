@@ -27,7 +27,7 @@ pub use model::{
     BackboneSettings, ComponentSpec, ConnectorConfig, ConnectorConverters, ConverterDefaults,
     ConverterOverride, DeadLetterQueue, ErrorPolicy, ErrorTolerance, ExactlyOnceSourceSupport,
     GroupSettings, Input, JvmSettings, LogSettings, PluginSettings, PredicateSpec, RestSettings,
-    StorageSettings, TransformSpec, WorkerConfig, WorkerMode,
+    StateSettings, StorageSettings, TransformSpec, WorkerConfig, WorkerMode,
 };
 
 pub type Result<T, E = ConfigError> = std::result::Result<T, E>;

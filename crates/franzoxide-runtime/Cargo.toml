@@ -16,6 +16,7 @@ path = "src/main.rs"
 franzoxide-proto.workspace = true
 franzoxide-backbone.workspace = true
 franzoxide-kafka.workspace = true
+franzoxide-sql-state.workspace = true
 franzoxide-connect-data.workspace = true
 franzoxide-config.workspace = true
 franzoxide-converters.workspace = true

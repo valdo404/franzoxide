@@ -1,10 +1,11 @@
 //! The task runners on the in-memory backbone: a file to a topic and back
-//! to a file, with source offsets and committed sink offsets, no broker.
+//! to a file, with source offsets and committed sink offsets, no broker;
+//! the state on the backbone or in a SQLite state store.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use franzoxide_backbone::{Backbone, GroupSpec, LogSpec, MemoryBackbone};
+use franzoxide_backbone::{GroupSpec, LogPosition, LogSpec, MemoryBackbone, StateStore};
 use franzoxide_config::{ConfigMap, WorkerConfig, WorkerMode};
 use franzoxide_connect_data::TopicPartition;
 use franzoxide_runtime::group::protocol::{EAGER_PROTOCOL, PROTOCOL_TYPE};
@@ -17,8 +18,8 @@ fn map(pairs: &[(&str, &str)]) -> ConfigMap {
     pairs.iter().map(|(k, v)| (*k, *v)).collect()
 }
 
-async fn log(backbone: &MemoryBackbone, topic: &str) -> Arc<dyn franzoxide_backbone::TopicLog> {
-    backbone
+async fn log(state: &dyn StateStore, topic: &str) -> Arc<dyn franzoxide_backbone::TopicLog> {
+    state
         .open_log(&LogSpec {
             topic: topic.into(),
             partitions: 1,
@@ -61,7 +62,40 @@ async fn file_to_topic_to_file() {
         WorkerMode::Distributed,
     )
     .unwrap();
-    run(worker).await;
+    let backbone = MemoryBackbone::new();
+    run(worker, backbone.clone(), Arc::new(backbone)).await;
+}
+
+/// A worker from a Franzoxide TOML file, its state in SQLite.
+#[tokio::test]
+async fn file_to_topic_to_file_sqlite_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let (worker, _) = franzoxide_config::native::from_str(
+        &format!(
+            r#"
+            offset_flush_interval = "100ms"
+
+            [backbone]
+            kind = "memory"
+
+            [state]
+            kind = "sqlite"
+            settings = {{ url = "sqlite://{}?mode=rwc", "initial.rebalance.delay.ms" = 10, "poll.interval.ms" = 10 }}
+
+            [converters]
+            key = {{ class = "org.apache.kafka.connect.storage.StringConverter" }}
+            value = {{ class = "org.apache.kafka.connect.storage.StringConverter" }}
+            "#,
+            dir.path().join("state.db").display()
+        ),
+        WorkerMode::Distributed,
+    )
+    .unwrap();
+    assert_eq!(worker.state_kind(), "sqlite");
+    let state = franzoxide_sql_state::SqlStateStore::from_config(&worker.state.settings)
+        .await
+        .unwrap();
+    run(worker, MemoryBackbone::new(), Arc::new(state)).await;
 }
 
 /// A worker from a Franzoxide TOML file, without any Kafka Connect key,
@@ -91,14 +125,17 @@ async fn file_to_topic_to_file_exactly_once() {
         WorkerMode::Distributed,
     )
     .unwrap();
-    run(worker).await;
+    let backbone = MemoryBackbone::new();
+    run(worker, backbone.clone(), Arc::new(backbone)).await;
 }
 
-async fn run(worker: WorkerConfig) {
-    let backbone = MemoryBackbone::new();
+async fn run(worker: WorkerConfig, backbone: MemoryBackbone, state: Arc<dyn StateStore>) {
     let worker = Arc::new(worker);
     assert_eq!(worker.backbone.kind, "memory");
-    let group = backbone
+    let configs = worker.storage.configs.name.clone();
+    let offsets = worker.storage.offsets.name.clone();
+    let status = worker.storage.status.name.clone();
+    let group = state
         .group_member(&GroupSpec {
             group_id: "workers".into(),
             client_id: "w1".into(),
@@ -117,12 +154,13 @@ async fn run(worker: WorkerConfig) {
             refresh_interval: Duration::from_millis(20),
         },
         group,
-        configs: ConfigStore::new(log(&backbone, "configs").await),
-        statuses: StatusStore::new(log(&backbone, "status").await),
+        configs: ConfigStore::new(log(state.as_ref(), &configs).await),
+        statuses: StatusStore::new(log(state.as_ref(), &status).await),
         registry: Arc::new(PluginRegistry::with_builtins()),
         spawner: Arc::new(BackboneTaskSpawner::new(
             worker.clone(),
             Arc::new(backbone.clone()),
+            state.clone(),
         )),
     }
     .build();
@@ -187,8 +225,13 @@ async fn run(worker: WorkerConfig) {
             == Some(&3)
     })
     .await;
-    eventually("the source offsets", || {
-        !backbone.records("offsets").is_empty()
-    })
-    .await;
+    let offsets = log(state.as_ref(), &offsets).await;
+    for attempt in 0.. {
+        let records = offsets.read_to_end(&mut LogPosition::new()).await.unwrap();
+        if !records.is_empty() {
+            break;
+        }
+        assert!(attempt < 200, "timed out waiting for the source offsets");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

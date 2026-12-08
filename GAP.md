@@ -18,6 +18,7 @@ RabbitMQ Streams) are planned behind the same traits.
 | Topic creation by source connectors (KIP-158) | Yes | No |
 | Client settings | `producer.*`, `consumer.*`, `*.override.*` | Same keys, translated to librdkafka (JKS stores are not supported, use PEM) |
 | Message system | Kafka | Backbones: Kafka (`franzoxide.backbone=kafka`) and in memory (`memory`); NATS, Redis, Pulsar and RabbitMQ planned |
+| State (configs, offsets, statuses, group) | Kafka topics | On the backbone, or in a state store of its own (`franzoxide.state`): PostgreSQL, MySQL / MariaDB, SQLite |
 | Connector plugins | JARs from `plugin.path` | Built-in native connectors, gRPC plugins, and JARs run by `franzoxide-jvm` |
 | Security | TLS, SASL, REST auth extensions | TLS and SASL PLAIN/SCRAM (`sasl.jaas.config` is translated); no GSSAPI, no REST authentication or HTTPS listener |
 | Metrics | JMX | Logs only |
@@ -116,4 +117,6 @@ native connectors.
 | 0.6.0 | GCS and Azure Blob Storage sinks, JDBC sink and source, ClickHouse sink |
 | 0.7.0 | Kafka Connect connector JARs through `franzoxide-jvm` (Rust gRPC plugin server, JVM over JNI) |
 | 0.8.0 | Backbone traits: the runtime no longer depends on Kafka (Kafka backbone in `franzoxide-kafka`, in-memory backbone); configuration model independent of Kafka Connect |
-| later | NATS JetStream, Redis Streams, Pulsar and RabbitMQ Streams backbones; converters and transforms from JARs, cooperative rebalancing |
+| 0.9.0 | State stores apart from the backbone: `StateStore` and `Backbone` traits, SQL state store (PostgreSQL, MySQL, SQLite) |
+| 0.10.0 | NATS JetStream backbone (records), its state in a SQL store or NATS KV |
+| later | RocksDB state store; Redis Streams, Pulsar and RabbitMQ Streams backbones; converters and transforms from JARs, cooperative rebalancing |

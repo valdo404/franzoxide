@@ -52,6 +52,17 @@ impl BackboneSettings {
     }
 }
 
+/// Where the worker keeps its state: internal logs and the group of
+/// workers.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StateSettings {
+    /// `postgres`, `mysql`, `sqlite`, `kafka`, `memory`... (lower case);
+    /// `None` keeps the state on the backbone.
+    pub kind: Option<String>,
+    /// Settings of the store (`url`...).
+    pub settings: ConfigMap,
+}
+
 /// The group of workers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupSettings {
@@ -157,6 +168,7 @@ pub struct PluginSettings {
 pub struct WorkerConfig {
     pub mode: WorkerMode,
     pub backbone: BackboneSettings,
+    pub state: StateSettings,
     pub group: GroupSettings,
     pub storage: StorageSettings,
     pub rest: RestSettings,
@@ -175,6 +187,16 @@ pub struct WorkerConfig {
 }
 
 impl WorkerConfig {
+    /// The kind of the state store: the backbone's unless set.
+    pub fn state_kind(&self) -> &str {
+        self.state.kind.as_deref().unwrap_or(&self.backbone.kind)
+    }
+
+    /// The state lives on the backbone itself.
+    pub fn state_on_backbone(&self) -> bool {
+        self.state_kind() == self.backbone.kind
+    }
+
     /// The backbone client settings of a role.
     pub fn client_config(&self, role: &str) -> ConfigMap {
         self.backbone.client(role)

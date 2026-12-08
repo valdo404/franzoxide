@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use franzoxide_backbone::{Backbone, GroupSpec, LogSpec, MemoryBackbone};
-use franzoxide_config::{ConnectorDefinition, WorkerConfig, WorkerMode};
+use franzoxide_backbone::{Backbone, GroupSpec, LogSpec, MemoryBackbone, StateStore};
+use franzoxide_config::{ConnectorDefinition, ExactlyOnceSourceSupport, WorkerConfig, WorkerMode};
 use franzoxide_kafka::KafkaBackbone;
 use franzoxide_plugin_sdk::host::{GrpcPlugin, Plugin, PluginAddress};
 use franzoxide_runtime::admin::AdminService;
@@ -19,6 +19,7 @@ use franzoxide_runtime::plugins::PluginRegistry;
 use franzoxide_runtime::rest::router;
 use franzoxide_runtime::store::{ConfigStore, MemoryLog, StatusStore, TopicLog};
 use franzoxide_runtime::tasks::BackboneTaskSpawner;
+use franzoxide_sql_state::SqlStateStore;
 use tokio::sync::watch;
 
 #[derive(Parser)]
@@ -174,28 +175,64 @@ async fn registry(worker: Option<&WorkerConfig>) -> Result<PluginRegistry> {
     Ok(registry)
 }
 
-/// The message system of `franzoxide.backbone`.
-fn backbone(worker: &WorkerConfig) -> Result<Arc<dyn Backbone>> {
-    match worker.backbone.kind.as_str() {
-        "kafka" => Ok(Arc::new(KafkaBackbone::new(
-            worker.client_config("admin"),
-            worker.client_config("producer"),
-            worker.client_config("consumer"),
-        ))),
-        "memory" => Ok(Arc::new(MemoryBackbone::new())),
+fn kafka(worker: &WorkerConfig) -> Arc<KafkaBackbone> {
+    Arc::new(KafkaBackbone::new(
+        worker.client_config("admin"),
+        worker.client_config("producer"),
+        worker.client_config("consumer"),
+    ))
+}
+
+/// The message system of `franzoxide.backbone`, and where the worker keeps
+/// its state: on the backbone unless `franzoxide.state` names a store.
+async fn systems(worker: &WorkerConfig) -> Result<(Arc<dyn Backbone>, Arc<dyn StateStore>)> {
+    let (backbone, own_state): (Arc<dyn Backbone>, Arc<dyn StateStore>) = match worker
+        .backbone
+        .kind
+        .as_str()
+    {
+        "kafka" => {
+            let k = kafka(worker);
+            (k.clone(), k)
+        }
+        "memory" => {
+            let m = Arc::new(MemoryBackbone::new());
+            (m.clone(), m)
+        }
         other => anyhow::bail!(
             "unknown franzoxide.backbone {other}: kafka or memory (nats, redis, pulsar and rabbitmq are planned)"
         ),
+    };
+    if worker.state_on_backbone() {
+        return Ok((backbone, own_state));
     }
+    if worker.exactly_once_source == ExactlyOnceSourceSupport::Enabled {
+        anyhow::bail!(
+            "exactly.once.source.support=enabled writes source offsets in the transactions of the backbone: keep the state on the backbone (no franzoxide.state)"
+        );
+    }
+    let state: Arc<dyn StateStore> = match worker.state_kind() {
+        "postgres" | "postgresql" | "mysql" | "mariadb" | "sqlite" | "sql" => Arc::new(
+            SqlStateStore::from_config(&worker.state.settings)
+                .await
+                .context("cannot open the SQL state store")?,
+        ),
+        "kafka" => kafka(worker),
+        "memory" => Arc::new(MemoryBackbone::new()),
+        other => anyhow::bail!(
+            "unknown franzoxide.state {other}: postgres, mysql, sqlite, kafka or memory"
+        ),
+    };
+    Ok((backbone, state))
 }
 
 async fn open_log(
-    backbone: &dyn Backbone,
+    state: &dyn StateStore,
     topic: &str,
     partitions: i32,
     replication: i16,
 ) -> Result<Arc<dyn TopicLog>> {
-    backbone
+    state
         .open_log(&LogSpec {
             topic: topic.to_owned(),
             partitions,
@@ -207,7 +244,7 @@ async fn open_log(
 
 async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Result<()> {
     let worker = Arc::new(worker);
-    let backbone = backbone(&worker)?;
+    let (backbone, state) = systems(&worker).await?;
     let cluster = backbone
         .cluster_id()
         .await
@@ -218,13 +255,13 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
             .split_once("://")
             .map_or(url.clone(), |(_, h)| h.to_string())
     });
-    tracing::info!(backbone = backbone.name(), %cluster, %worker_id, "starting franzoxide {}", env!("CARGO_PKG_VERSION"));
+    tracing::info!(backbone = backbone.name(), state = state.name(), %cluster, %worker_id, "starting franzoxide {}", env!("CARGO_PKG_VERSION"));
 
     let registry = Arc::new(registry(Some(&worker)).await?);
     // Source offsets always live in the offsets log, created up front like
     // the Java worker does, before any task reads it.
     let offsets = &worker.storage.offsets;
-    backbone
+    state
         .create_log(&LogSpec {
             topic: offsets.name.clone(),
             partitions: offsets.partitions,
@@ -235,7 +272,7 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
 
     let (group, configs, statuses): (Box<dyn GroupClient>, _, _) = match worker.mode {
         WorkerMode::Distributed => {
-            let group = backbone.group_member(&GroupSpec {
+            let group = state.group_member(&GroupSpec {
                 group_id: worker.group.id.clone(),
                 client_id: worker
                     .group
@@ -248,14 +285,14 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
                 protocol: EAGER_PROTOCOL.to_owned(),
             })?;
             let configs = open_log(
-                backbone.as_ref(),
+                state.as_ref(),
                 &worker.storage.configs.name,
                 worker.storage.configs.partitions,
                 worker.storage.configs.replication,
             )
             .await?;
             let statuses = open_log(
-                backbone.as_ref(),
+                state.as_ref(),
                 &worker.storage.status.name,
                 worker.storage.status.partitions,
                 worker.storage.status.replication,
@@ -288,7 +325,11 @@ async fn run(worker: WorkerConfig, connectors: Vec<ConnectorDefinition>) -> Resu
         configs: ConfigStore::new(configs),
         statuses: StatusStore::new(statuses),
         registry,
-        spawner: Arc::new(BackboneTaskSpawner::new(worker.clone(), backbone.clone())),
+        spawner: Arc::new(BackboneTaskSpawner::new(
+            worker.clone(),
+            backbone.clone(),
+            state.clone(),
+        )),
     }
     .build();
 

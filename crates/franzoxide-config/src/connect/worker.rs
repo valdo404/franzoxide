@@ -115,6 +115,13 @@ pub fn worker_config(map: ConfigMap, mode: WorkerMode) -> Result<WorkerConfig> {
     Ok(WorkerConfig {
         mode,
         backbone: backbone_settings(m),
+        state: StateSettings {
+            kind: m
+                .get("franzoxide.state")
+                .map(|k| k.trim().to_ascii_lowercase())
+                .filter(|k| !k.is_empty()),
+            settings: m.with_prefix("franzoxide.state."),
+        },
         group: GroupSettings {
             id: group_id,
             client_id: m.get_non_blank("client.id").map(Into::into),
@@ -264,6 +271,8 @@ mod tests {
         assert_eq!(w.storage.offsets.replication, 3);
         assert_eq!(w.storage.offsets.partitions, 25);
         assert_eq!(w.backbone.kind, "kafka");
+        assert_eq!(w.state_kind(), "kafka");
+        assert!(w.state_on_backbone());
         assert_eq!(w.advertised_url(), "http://worker-1:8083/");
         assert_eq!(w.rest_bind_address(), "0.0.0.0:8083");
         let p = w.client_config("producer");
@@ -273,6 +282,20 @@ mod tests {
         assert_eq!(
             w.client_config("consumer").get("max.poll.records"),
             Some("100")
+        );
+    }
+
+    #[test]
+    fn state_store_apart_from_the_backbone() {
+        let mut m = distributed();
+        m.insert("franzoxide.state", "Postgres");
+        m.insert("franzoxide.state.url", "postgres://db/franzoxide");
+        let w = worker_config(m, WorkerMode::Distributed).unwrap();
+        assert_eq!(w.state_kind(), "postgres");
+        assert!(!w.state_on_backbone());
+        assert_eq!(
+            w.state.settings.get("url"),
+            Some("postgres://db/franzoxide")
         );
     }
 

@@ -20,6 +20,17 @@ connectors, converters, transforms and REST API.
 | Apache Pulsar | `pulsar` | planned |
 | RabbitMQ Streams | `rabbitmq` | planned |
 
+The state of the workers (connector configs, source offsets, statuses, the
+group of workers) stays on the backbone by default, or lives in a **state
+store** of its own (`franzoxide.state`):
+
+| State store | `franzoxide.state` | Shared by the workers |
+|---|---|---|
+| The backbone | (unset) | yes (Kafka topics and group protocol) |
+| PostgreSQL | `postgres` | yes |
+| MySQL / MariaDB | `mysql` | yes |
+| SQLite | `sqlite` | no: one host (standalone, single node) |
+
 On Kafka:
 
 - **Drop-in for Kafka Connect**: reads `connect-distributed.properties`, uses
@@ -74,7 +85,8 @@ flowchart LR
         grpc["gRPC admin API"] --> herder
         herder["Herder<br/>group membership, assignment"]
         herder --> tasks["Task runners<br/>sink: consumer group connect-&lt;name&gt;<br/>source: producer, transactions"]
-        herder & tasks --> traits["Backbone traits<br/>TopicLog, GroupClient,<br/>StreamConsumer, StreamProducer"]
+        herder & tasks --> state["StateStore<br/>TopicLog, GroupClient"]
+        tasks --> traits["Backbone<br/>StreamConsumer, StreamProducer"]
         tasks --> conv["Converters and SMTs<br/>JSON, Avro, Protobuf, JSON Schema"]
         conv --> host["Plugin host"]
         host --> native["Built-in connectors<br/>S3, GCS, Azure, Iceberg, BigQuery,<br/>JDBC, ClickHouse, FileStream"]
@@ -84,7 +96,8 @@ flowchart LR
         internal[("connect-configs<br/>connect-offsets<br/>connect-status")]
         topics[("data topics")]
     end
-    traits <-->|"Kafka Connect record formats"| internal
+    state <-->|"Kafka Connect record formats"| internal
+    state -.->|"franzoxide.state"| sql[("PostgreSQL, MySQL, SQLite<br/>(franzoxide-sql-state)")]
     traits <--> topics
     traits -.->|"planned"| others["NATS JetStream, Redis Streams,<br/>Pulsar, RabbitMQ Streams"]
     traits -.-> memory["in memory"]
@@ -99,11 +112,16 @@ flowchart LR
     end
 ```
 
-The herder and the task runners only see the backbone traits of
-[`franzoxide-backbone`](crates/franzoxide-backbone); a backbone implements
-them for one message system ([`franzoxide-kafka`](crates/franzoxide-kafka)
-for Kafka). The internal logs keep the Kafka Connect record formats on
-every backbone.
+The herder and the task runners only see the traits of
+[`franzoxide-backbone`](crates/franzoxide-backbone), in two roles: a
+`StateStore` keeps the internal logs and the group of workers, a `Backbone`
+carries the records. Kafka implements both
+([`franzoxide-kafka`](crates/franzoxide-kafka)); the state can also live in
+a database ([`franzoxide-sql-state`](crates/franzoxide-sql-state)). The
+internal logs keep the Kafka Connect record formats in every store.
+
+Exactly-once sources write their offsets in the producer transactions, so
+they need the state on the backbone.
 
 A worker runs every connector behind the same plugin protocol:
 
@@ -134,6 +152,11 @@ file another:
 [backbone]
 kind = "kafka"
 settings = { "bootstrap.servers" = "kafka:9092" }
+
+# Optional: the state in PostgreSQL rather than in Kafka topics.
+[state]
+kind = "postgres"
+settings = { url = "postgres://franzoxide:secret@db/franzoxide" }
 
 [group]
 id = "franzoxide"
@@ -462,6 +485,22 @@ curl -s -X PUT localhost:8083/connectors/orders-clickhouse/config \
 Each insert carries a deduplication token built from its offsets. See the
 [ClickHouse sink](crates/franzoxide-clickhouse-sink).
 
+### State in PostgreSQL
+
+`docker-compose.state.yml` keeps the state of the workers (connector
+configs, source offsets, statuses, group of workers) in PostgreSQL; Kafka
+only carries the records:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.state.yml up -d --build
+```
+
+The workers get `CONNECT_FRANZOXIDE_STATE=postgres` and
+`CONNECT_FRANZOXIDE_STATE_URL=postgres://franzoxide:franzoxide@postgres/franzoxide`;
+the tables are created at start (`franzoxide_logs`, `franzoxide_log_records`,
+`franzoxide_groups`, `franzoxide_group_members`). See
+[`franzoxide-sql-state`](crates/franzoxide-sql-state).
+
 ### Kafka Connect connector JARs
 
 [`docker-compose.jvm.yml`](docker-compose.jvm.yml) runs the workers on the
@@ -578,7 +617,8 @@ bridge is built with Maven.
 |---|---|
 | [`franzoxide-runtime`](crates/franzoxide-runtime) | The `franzoxide` worker: herder, group membership, internal stores, task runners, REST and gRPC admin APIs |
 | [`franzoxide-backbone`](crates/franzoxide-backbone) | Backbone traits (internal logs, group of workers, consumers, producers) and the in-memory backbone |
-| [`franzoxide-kafka`](crates/franzoxide-kafka) | The Kafka backbone (rdkafka, Kafka group protocol) |
+| [`franzoxide-kafka`](crates/franzoxide-kafka) | The Kafka backbone and state store (rdkafka, Kafka group protocol) |
+| [`franzoxide-sql-state`](crates/franzoxide-sql-state) | State store in PostgreSQL, MySQL or SQLite (sqlx) |
 | [`franzoxide-connect-data`](crates/franzoxide-connect-data) | Connect data model (Schema, Struct, records) |
 | [`franzoxide-config`](crates/franzoxide-config) | Properties, worker and connector configurations, config providers |
 | [`franzoxide-converters`](crates/franzoxide-converters) | Converters and Schema Registry client |

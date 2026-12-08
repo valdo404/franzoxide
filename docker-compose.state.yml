@@ -1,0 +1,36 @@
+# The state of the workers (connector configs, source offsets, statuses and
+# the group of workers) in PostgreSQL rather than in Kafka topics, on top of
+# docker-compose.yml. Kafka still carries the records.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.state.yml up -d --build
+#
+# Combines with docker-compose.databases.yml, which declares the same
+# PostgreSQL service.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    hostname: postgres
+    environment:
+      POSTGRES_USER: franzoxide
+      POSTGRES_PASSWORD: franzoxide
+      POSTGRES_DB: franzoxide
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "franzoxide"]
+      interval: 2s
+      retries: 30
+
+  franzoxide-1:
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      CONNECT_FRANZOXIDE_STATE: postgres
+      CONNECT_FRANZOXIDE_STATE_URL: postgres://franzoxide:franzoxide@postgres/franzoxide
+
+  franzoxide-2:
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      CONNECT_FRANZOXIDE_STATE: postgres
+      CONNECT_FRANZOXIDE_STATE_URL: postgres://franzoxide:franzoxide@postgres/franzoxide

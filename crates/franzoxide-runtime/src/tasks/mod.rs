@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use franzoxide_backbone::{Backbone, RawHeaders};
+use franzoxide_backbone::{Backbone, RawHeaders, StateStore};
 use franzoxide_config::{ComponentSpec, ConfigMap, ConnectorConfig, ErrorTolerance, WorkerConfig};
 use franzoxide_connect_data::{ConnectRecord, Headers, SchemaRef, Value};
 use franzoxide_converters::{
@@ -23,15 +23,25 @@ use tokio_util::sync::CancellationToken;
 use crate::store::{ConnectorState, TargetState};
 use crate::worker::{StatusReporter, TaskControl, TaskSpawner, TaskSpec};
 
-/// Spawns task runners on a backbone.
+/// Spawns task runners on a backbone, keeping source offsets in a state
+/// store.
 pub struct BackboneTaskSpawner {
     worker: Arc<WorkerConfig>,
     backbone: Arc<dyn Backbone>,
+    state: Arc<dyn StateStore>,
 }
 
 impl BackboneTaskSpawner {
-    pub fn new(worker: Arc<WorkerConfig>, backbone: Arc<dyn Backbone>) -> Self {
-        BackboneTaskSpawner { worker, backbone }
+    pub fn new(
+        worker: Arc<WorkerConfig>,
+        backbone: Arc<dyn Backbone>,
+        state: Arc<dyn StateStore>,
+    ) -> Self {
+        BackboneTaskSpawner {
+            worker,
+            backbone,
+            state,
+        }
     }
 }
 
@@ -42,7 +52,13 @@ impl TaskSpawner for BackboneTaskSpawner {
         spec: TaskSpec,
         reporter: StatusReporter,
     ) -> Result<Box<dyn TaskControl>, String> {
-        let ctx = TaskContext::new(self.worker.clone(), self.backbone.clone(), spec, reporter)?;
+        let ctx = TaskContext::new(
+            self.worker.clone(),
+            self.backbone.clone(),
+            self.state.clone(),
+            spec,
+            reporter,
+        )?;
         let (state_tx, state_rx) = watch::channel(ctx.spec.target_state);
         let cancel = CancellationToken::new();
         let token = cancel.clone();
@@ -96,6 +112,7 @@ pub(crate) struct Converters {
 pub(crate) struct TaskContext {
     pub worker: Arc<WorkerConfig>,
     pub backbone: Arc<dyn Backbone>,
+    pub state: Arc<dyn StateStore>,
     pub spec: TaskSpec,
     pub config: ConnectorConfig,
     pub converters: Converters,
@@ -107,6 +124,7 @@ impl TaskContext {
     fn new(
         worker: Arc<WorkerConfig>,
         backbone: Arc<dyn Backbone>,
+        state: Arc<dyn StateStore>,
         spec: TaskSpec,
         reporter: StatusReporter,
     ) -> Result<Self, String> {
@@ -129,6 +147,7 @@ impl TaskContext {
         Ok(TaskContext {
             worker,
             backbone,
+            state,
             spec,
             config,
             converters: Converters { key, value, header },

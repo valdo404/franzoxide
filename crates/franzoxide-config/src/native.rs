@@ -7,6 +7,12 @@
 //! kind = "kafka"
 //! settings = { "bootstrap.servers" = "kafka:9092" }
 //!
+//! # Optional: keep the state (configs, offsets, statuses, group) in a
+//! # database rather than on the backbone.
+//! [state]
+//! kind = "postgres"
+//! settings = { url = "postgres://franzoxide@db/franzoxide" }
+//!
 //! [group]
 //! id = "franzoxide"
 //!
@@ -66,6 +72,7 @@ fn duration(name: &str, value: &str) -> Result<Duration> {
 #[serde(deny_unknown_fields, default)]
 struct File {
     backbone: Backbone,
+    state: State,
     group: Group,
     storage: Storage,
     rest: Rest,
@@ -89,6 +96,13 @@ struct Backbone {
     admin: Props,
     producer: Props,
     consumer: Props,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+struct State {
+    kind: Option<String>,
+    settings: Props,
 }
 
 #[derive(Deserialize, Default)]
@@ -317,6 +331,14 @@ impl File {
                 common: props(&b.settings)?,
                 roles,
             },
+            state: StateSettings {
+                kind: self
+                    .state
+                    .kind
+                    .as_deref()
+                    .map(|k| k.trim().to_ascii_lowercase()),
+                settings: props(&self.state.settings)?,
+            },
             group: GroupSettings {
                 id: g.id.clone().unwrap_or_else(|| "franzoxide".into()),
                 client_id: g.client_id.clone(),
@@ -538,6 +560,10 @@ mod tests {
             settings = { "bootstrap.servers" = "kafka:9092", "security.protocol" = "SSL" }
             producer = { "linger.ms" = 5 }
 
+            [state]
+            kind = "SQLite"
+            settings = { url = "sqlite:///var/lib/franzoxide/state.db" }
+
             [group]
             id = "workers"
             session_timeout = "20s"
@@ -571,6 +597,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(worker.backbone.kind, "kafka");
+        assert_eq!(worker.state_kind(), "sqlite");
+        assert_eq!(
+            worker.state.settings.get("url"),
+            Some("sqlite:///var/lib/franzoxide/state.db")
+        );
         assert_eq!(worker.client_config("producer").get("linger.ms"), Some("5"));
         assert_eq!(
             worker.client_config("producer").get("bootstrap.servers"),
