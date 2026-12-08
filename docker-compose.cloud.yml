@@ -36,3 +36,14 @@ services:
       - ./docker/azurite-init.js:/azurite-init.js:ro
     command: node /azurite-init.js http://azurite:10000/devstoreaccount1 franzoxide
     restart: "no"
+
+  # The workers wait for the container (and `up --wait` accepts the exited
+  # init container once a service depends on it).
+  franzoxide-1:
+    depends_on:
+      azurite-init:
+        condition: service_completed_successfully
+  franzoxide-2:
+    depends_on:
+      azurite-init:
+        condition: service_completed_successfully
