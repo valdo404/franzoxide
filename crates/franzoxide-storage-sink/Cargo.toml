@@ -1,5 +1,5 @@
 [package]
-name = "franzoxide-s3-sink"
+name = "franzoxide-storage-sink"
 description = "Native S3 sink connector compatible with the Confluent S3 sink configuration (JSON, Avro, Parquet, ByteArray)"
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ authors.workspace = true
 readme = "README.md"
 
 [[bin]]
-name = "franzoxide-s3-sink"
+name = "franzoxide-storage-sink"
 path = "src/main.rs"
 
 [dependencies]
@@ -25,7 +25,7 @@ serde_json.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
 bytes.workspace = true
-object_store = { version = "0.14", features = ["aws"] }
+object_store = { version = "0.14", features = ["aws", "gcp", "azure"] }
 apache-avro = { version = "0.23", features = ["snappy", "zstandard"] }
 franzoxide-arrow.workspace = true
 arrow-array.workspace = true

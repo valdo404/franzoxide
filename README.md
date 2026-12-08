@@ -282,7 +282,7 @@ the NATS connectors on both plugin transports (native and gRPC).
 | [`franzoxide-plugin-sdk`](crates/franzoxide-plugin-sdk) | Connector API, native and gRPC hosting |
 | [`franzoxide-proto`](crates/franzoxide-proto) | Plugin and admin protocols |
 | [`franzoxide-file-connectors`](crates/franzoxide-file-connectors) | FileStream source and sink |
-| [`franzoxide-s3-sink`](crates/franzoxide-s3-sink) | S3 sink |
+| [`franzoxide-storage-sink`](crates/franzoxide-storage-sink) | S3 sink |
 | [`franzoxide-iceberg-sink`](crates/franzoxide-iceberg-sink) | Iceberg sink (REST, Glue, BigLake) |
 | [`franzoxide-bigquery-sink`](crates/franzoxide-bigquery-sink) | BigQuery sink |
 | [`franzoxide-nats-connectors`](crates/franzoxide-nats-connectors) | NATS JetStream source and sink (`franzoxide-nats` gRPC plugin) |

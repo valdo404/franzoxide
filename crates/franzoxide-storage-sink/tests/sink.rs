@@ -9,8 +9,8 @@ use franzoxide_connect_data::{
     ConnectRecord, Schema as S, SchemaBuilder, SchemaRef, Struct, TopicPartition, Value,
 };
 use franzoxide_plugin_sdk::{SinkTask, SinkTaskContext};
-use franzoxide_s3_sink::S3SinkTask;
-use franzoxide_s3_sink::storage::memory_bucket;
+use franzoxide_storage_sink::S3SinkTask;
+use franzoxide_storage_sink::storage::memory_bucket;
 use object_store::{ObjectStore, ObjectStoreExt as _};
 
 fn config(bucket: &str, format: &str, flush: usize) -> ConfigMap {
@@ -221,4 +221,72 @@ async fn tombstones() {
     let mut t = task(c, &[tp(0)]).await;
     t.put(vec![tombstone]).await.unwrap();
     assert_eq!(t.pre_commit(BTreeMap::new()).await.unwrap()[&tp(0)], 1);
+}
+
+#[tokio::test]
+async fn gcs_and_azure_configurations() {
+    use franzoxide_storage_sink::StorageSinkTask;
+    use franzoxide_storage_sink::config::Backend;
+
+    for (backend, bucket, keys) in [
+        (
+            Backend::Gcs,
+            "gcs-objects",
+            vec![
+                ("gcs.bucket.name", "gcs-objects"),
+                (
+                    "format.class",
+                    "io.confluent.connect.gcs.format.json.JsonFormat",
+                ),
+                ("gcs.compression.type", "gzip"),
+            ],
+        ),
+        (
+            Backend::Azure,
+            "azure-objects",
+            vec![
+                ("azblob.account.name", "devstoreaccount1"),
+                ("azblob.container.name", "azure-objects"),
+                (
+                    "format.class",
+                    "io.confluent.connect.azure.blob.format.json.JsonFormat",
+                ),
+                ("azblob.compression.type", "gzip"),
+            ],
+        ),
+    ] {
+        let mut c = ConfigMap::new();
+        c.insert("franzoxide.storage.store", "memory");
+        c.insert("flush.size", "2");
+        for (k, v) in keys {
+            c.insert(k, v);
+        }
+        let mut t = StorageSinkTask::new(backend);
+        t.start(SinkTaskContext::new(), c).await.unwrap();
+        t.open(&[tp(0)]).await.unwrap();
+        let s = schema();
+        t.put((0..2).map(|o| record(&s, 0, o, "a")).collect())
+            .await
+            .unwrap();
+        let objects = list_objects(bucket).await;
+        assert_eq!(
+            objects.keys().cloned().collect::<Vec<_>>(),
+            ["topics/events/partition=0/events+0+0000000000.json.gz"],
+            "{backend:?}"
+        );
+        // gzip magic
+        assert_eq!(&objects.values().next().unwrap()[..2], &[0x1f, 0x8b]);
+    }
+
+    // The Azure sink needs an account.
+    let mut c = ConfigMap::new();
+    c.insert("azblob.container.name", "x");
+    c.insert("flush.size", "1");
+    c.insert("format.class", "JsonFormat");
+    assert!(
+        StorageSinkTask::new(Backend::Azure)
+            .start(SinkTaskContext::new(), c)
+            .await
+            .is_err()
+    );
 }

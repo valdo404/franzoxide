@@ -1,4 +1,4 @@
-# franzoxide-s3-sink
+# franzoxide-storage-sink
 
 Native S3 sink connector for Franzoxide. It accepts the configuration of the
 Confluent S3 sink and registers under the same class,
@@ -65,8 +65,8 @@ object.
 ## Out of process
 
 The connector is built into the `franzoxide` binary. The
-`franzoxide-s3-sink` binary serves the same connector as a gRPC plugin:
+`franzoxide-storage-sink` binary serves the same connector as a gRPC plugin:
 
 ```properties
-franzoxide.plugins.grpc=exec:/usr/local/bin/franzoxide-s3-sink
+franzoxide.plugins.grpc=exec:/usr/local/bin/franzoxide-storage-sink
 ```

@@ -20,7 +20,7 @@ franzoxide-transforms = { path = "crates/franzoxide-transforms" }
 franzoxide-datefmt = { path = "crates/franzoxide-datefmt" }
 franzoxide-plugin-sdk = { path = "crates/franzoxide-plugin-sdk" }
 franzoxide-file-connectors = { path = "crates/franzoxide-file-connectors" }
-franzoxide-s3-sink = { path = "crates/franzoxide-s3-sink" }
+franzoxide-storage-sink = { path = "crates/franzoxide-storage-sink" }
 franzoxide-arrow = { path = "crates/franzoxide-arrow" }
 franzoxide-iceberg-sink = { path = "crates/franzoxide-iceberg-sink" }
 franzoxide-bigquery-sink = { path = "crates/franzoxide-bigquery-sink" }

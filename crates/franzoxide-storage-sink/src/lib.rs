@@ -1,6 +1,7 @@
-//! Native S3 sink connector. It reads the configuration of the Confluent S3
-//! sink (`io.confluent.connect.s3.S3SinkConnector`) and writes the same
-//! object layout: `<topics.dir>/<topic>/<encoded partition>/<topic>+<partition>+<start offset>.<ext>`.
+//! Native object storage sinks: S3, Google Cloud Storage and Azure Blob
+//! Storage. They read the configuration of the Confluent S3, GCS and Azure
+//! Blob Storage sinks and write the same object layout:
+//! `<topics.dir>/<topic>/<encoded partition>/<topic>+<partition>+<start offset>.<ext>`.
 //!
 //! Formats: JSON, Avro, Parquet and ByteArray. Partitioners: Default,
 //! Field, TimeBased, Hourly and Daily. Offsets are committed only once
@@ -20,39 +21,86 @@ use franzoxide_config::ConfigMap;
 use franzoxide_connect_data::{ConnectRecord, TopicPartition};
 use franzoxide_plugin_sdk::*;
 
-use crate::config::S3SinkConfig;
+use crate::config::{Backend, StorageSinkConfig};
 use crate::partitioner::Partitioner;
 use crate::writer::{Context, TopicPartitionWriter};
 
-/// Same class name as the Confluent connector, so existing configurations
-/// run unchanged.
+/// Same class names as the Confluent connectors, so existing
+/// configurations run unchanged.
 pub const CLASS: &str = "io.confluent.connect.s3.S3SinkConnector";
+pub const GCS_CLASS: &str = "io.confluent.connect.gcs.GcsSinkConnector";
+pub const AZURE_CLASS: &str = "io.confluent.connect.azure.blob.AzureBlobStorageSinkConnector";
 
-pub fn descriptor() -> ConnectorDescriptor {
-    ConnectorDescriptor {
-        class_name: CLASS.into(),
-        aliases: vec!["FranzoxideS3Sink".into()],
-        connector_type: ConnectorType::Sink,
-        version: env!("CARGO_PKG_VERSION").into(),
-        config_keys: config::config_keys(),
+pub fn class(backend: Backend) -> &'static str {
+    match backend {
+        Backend::S3 => CLASS,
+        Backend::Gcs => GCS_CLASS,
+        Backend::Azure => AZURE_CLASS,
     }
 }
 
-/// The S3 sink, ready to register in a worker or to serve over gRPC.
-pub fn bundle() -> PluginBundle {
-    PluginBundle::new().sink(descriptor(), S3SinkConnector::default, S3SinkTask::default)
+pub fn descriptor_for(backend: Backend) -> ConnectorDescriptor {
+    let alias = match backend {
+        Backend::S3 => "FranzoxideS3Sink",
+        Backend::Gcs => "FranzoxideGcsSink",
+        Backend::Azure => "FranzoxideAzureBlobSink",
+    };
+    ConnectorDescriptor {
+        class_name: class(backend).into(),
+        aliases: vec![alias.into()],
+        connector_type: ConnectorType::Sink,
+        version: env!("CARGO_PKG_VERSION").into(),
+        config_keys: config::config_keys(backend),
+    }
 }
 
-#[derive(Default)]
-pub struct S3SinkConnector {
+/// The S3 sink descriptor.
+pub fn descriptor() -> ConnectorDescriptor {
+    descriptor_for(Backend::S3)
+}
+
+/// The S3, GCS and Azure Blob sinks, ready to register in a worker or to
+/// serve over gRPC.
+pub fn bundle() -> PluginBundle {
+    [Backend::S3, Backend::Gcs, Backend::Azure]
+        .into_iter()
+        .fold(PluginBundle::new(), |bundle, backend| {
+            bundle.sink(
+                descriptor_for(backend),
+                move || StorageSinkConnector::new(backend),
+                move || StorageSinkTask::new(backend),
+            )
+        })
+}
+
+pub struct StorageSinkConnector {
+    backend: Backend,
     config: ConfigMap,
 }
 
+impl StorageSinkConnector {
+    pub fn new(backend: Backend) -> Self {
+        StorageSinkConnector {
+            backend,
+            config: ConfigMap::new(),
+        }
+    }
+}
+
+/// The S3 sink connector.
+pub type S3SinkConnector = StorageSinkConnector;
+
+impl Default for StorageSinkConnector {
+    fn default() -> Self {
+        Self::new(Backend::S3)
+    }
+}
+
 #[async_trait]
-impl Connector for S3SinkConnector {
+impl Connector for StorageSinkConnector {
     async fn start(&mut self, _ctx: ConnectorContext, config: ConfigMap) -> ConnectResult<()> {
         // Fail fast on invalid settings.
-        let parsed = S3SinkConfig::parse(&config)?;
+        let parsed = StorageSinkConfig::parse_for(self.backend, &config)?;
         format::create(&parsed)?;
         Partitioner::configure(&parsed.partitioner, &config)?;
         self.config = config;
@@ -68,16 +116,35 @@ impl Connector for S3SinkConnector {
     }
 }
 
-#[derive(Default)]
-pub struct S3SinkTask {
+pub struct StorageSinkTask {
+    backend: Backend,
     ctx: Option<Context>,
     writers: BTreeMap<TopicPartition, TopicPartitionWriter>,
 }
 
+impl StorageSinkTask {
+    pub fn new(backend: Backend) -> Self {
+        StorageSinkTask {
+            backend,
+            ctx: None,
+            writers: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for StorageSinkTask {
+    fn default() -> Self {
+        Self::new(Backend::S3)
+    }
+}
+
+/// The S3 sink task.
+pub type S3SinkTask = StorageSinkTask;
+
 #[async_trait]
-impl SinkTask for S3SinkTask {
+impl SinkTask for StorageSinkTask {
     async fn start(&mut self, _context: SinkTaskContext, config: ConfigMap) -> ConnectResult<()> {
-        let parsed = S3SinkConfig::parse(&config)?;
+        let parsed = StorageSinkConfig::parse_for(self.backend, &config)?;
         let ctx = Context {
             store: storage::open(&parsed)?,
             format: format::create(&parsed)?,
@@ -85,10 +152,11 @@ impl SinkTask for S3SinkTask {
             config: parsed,
         };
         tracing::info!(
+            store = ctx.config.backend.prefix(),
             bucket = %ctx.config.bucket,
             format = %ctx.config.format,
             partitioner = %ctx.config.partitioner,
-            "S3 sink task started"
+            "storage sink task started"
         );
         self.ctx = Some(ctx);
         Ok(())

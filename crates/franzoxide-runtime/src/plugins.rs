@@ -63,7 +63,7 @@ impl PluginRegistry {
         )));
         r.add(Arc::new(NativePlugin::new(
             "s3-sink",
-            franzoxide_s3_sink::bundle(),
+            franzoxide_storage_sink::bundle(),
         )));
         r.add(Arc::new(NativePlugin::new(
             "iceberg-sink",
@@ -149,8 +149,20 @@ mod tests {
                 .as_deref(),
             Some("io.confluent.connect.s3.S3SinkConnector")
         );
+        assert_eq!(
+            r.resolve("GcsSinkConnector")
+                .map(|c| c.class().to_string())
+                .as_deref(),
+            Some("io.confluent.connect.gcs.GcsSinkConnector")
+        );
+        assert_eq!(
+            r.resolve("FranzoxideAzureBlobSink")
+                .map(|c| c.class().to_string())
+                .as_deref(),
+            Some("io.confluent.connect.azure.blob.AzureBlobStorageSinkConnector")
+        );
         let list = r.list();
-        assert_eq!(list.len(), 5);
+        assert_eq!(list.len(), 7);
         assert_eq!(list[0].connector_type, "sink");
         assert_eq!(list[0].transport, "native");
     }

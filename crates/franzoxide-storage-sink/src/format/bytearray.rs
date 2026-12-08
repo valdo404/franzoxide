@@ -4,7 +4,7 @@ use franzoxide_connect_data::{ConnectRecord, SchemaRef, Value};
 use franzoxide_plugin_sdk::{ConnectError, ConnectResult};
 
 use super::{Format, RecordWriter, gzip};
-use crate::config::S3SinkConfig;
+use crate::config::StorageSinkConfig;
 
 pub struct ByteArrayFormat {
     extension: String,
@@ -13,7 +13,7 @@ pub struct ByteArrayFormat {
 }
 
 impl ByteArrayFormat {
-    pub fn new(config: &S3SinkConfig) -> Self {
+    pub fn new(config: &StorageSinkConfig) -> Self {
         ByteArrayFormat {
             extension: config.bytearray_extension.clone(),
             separator: config.bytearray_separator.clone(),

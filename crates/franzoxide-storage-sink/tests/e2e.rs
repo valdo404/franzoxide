@@ -6,7 +6,7 @@
 //! sink connectors; every object is read back and checked.
 //!
 //! `scripts/e2e.sh` starts the stack and runs it; against a running stack:
-//! `FRANZOXIDE_E2E=1 cargo test -p franzoxide-s3-sink --test e2e`.
+//! `FRANZOXIDE_E2E=1 cargo test -p franzoxide-storage-sink --test e2e`.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

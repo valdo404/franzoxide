@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # franzoxide worker image: the `franzoxide` binary (built-in FileStream, S3,
 # Iceberg and BigQuery connectors), the `franzoxide-nats` gRPC plugin
-# (NATS JetStream connectors) and `franzoxide-s3-sink` for out of process
+# (NATS JetStream connectors) and `franzoxide-storage-sink` for out of process
 # use.
 
 FROM rust:1-bookworm AS build
@@ -15,9 +15,9 @@ RUN rm -f rust-toolchain.toml
 RUN --mount=type=secret,id=ca,mode=0444 \
     --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    with-ca cargo build --release --locked -p franzoxide-runtime -p franzoxide-s3-sink -p franzoxide-nats-connectors \
+    with-ca cargo build --release --locked -p franzoxide-runtime -p franzoxide-storage-sink -p franzoxide-nats-connectors \
     && mkdir -p /out \
-    && cp target/release/franzoxide target/release/franzoxide-s3-sink target/release/franzoxide-nats /out/
+    && cp target/release/franzoxide target/release/franzoxide-storage-sink target/release/franzoxide-nats /out/
 
 FROM debian:bookworm-slim
 COPY docker/with-ca.sh /usr/local/bin/with-ca

@@ -8,9 +8,7 @@ mod parquet;
 use franzoxide_connect_data::{ConnectRecord, SchemaRef};
 use franzoxide_plugin_sdk::{ConnectError, ConnectResult};
 
-use crate::config::S3SinkConfig;
-
-const PREFIX: &str = "io.confluent.connect.s3.format.";
+use crate::config::StorageSinkConfig;
 
 /// Writes the records of one object.
 pub trait RecordWriter: Send {
@@ -29,12 +27,11 @@ pub trait Format: Send + Sync {
     fn writer(&self, schema: Option<&SchemaRef>) -> ConnectResult<Box<dyn RecordWriter>>;
 }
 
-pub fn create(config: &S3SinkConfig) -> ConnectResult<Box<dyn Format>> {
+pub fn create(config: &StorageSinkConfig) -> ConnectResult<Box<dyn Format>> {
     let class = config.format.as_str();
-    let simple = class
-        .strip_prefix(PREFIX)
-        .and_then(|c| c.rsplit('.').next())
-        .unwrap_or(class);
+    // io.confluent.connect.{s3,gcs,azure.blob}.format.<f>.<F>Format, or the
+    // simple name.
+    let simple = class.rsplit('.').next().unwrap_or(class);
     Ok(match simple {
         "JsonFormat" => Box::new(json::JsonFormat::new(config.gzip)),
         "ByteArrayFormat" => Box::new(bytearray::ByteArrayFormat::new(config)),

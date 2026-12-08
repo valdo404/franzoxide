@@ -14,7 +14,7 @@ use franzoxide_plugin_sdk::{ConnectError, ConnectResult};
 use object_store::ObjectStore;
 use tokio::time::Instant;
 
-use crate::config::{NullBehavior, S3SinkConfig};
+use crate::config::{NullBehavior, StorageSinkConfig};
 use crate::format::{Format, RecordWriter};
 use crate::partitioner::Partitioner;
 use crate::storage;
@@ -27,7 +27,7 @@ struct OpenFile {
 
 /// Shared by the writers of a task.
 pub struct Context {
-    pub config: S3SinkConfig,
+    pub config: StorageSinkConfig,
     pub store: Arc<dyn ObjectStore>,
     pub format: Box<dyn Format>,
     pub partitioner: Partitioner,
@@ -183,7 +183,8 @@ impl TopicPartitionWriter {
                 writer,
             } = file;
             let bytes = writer.finish()?;
-            if let Err(e) = storage::put(ctx.store.as_ref(), &key, bytes.clone()).await {
+            if let Err(e) = storage::put(ctx.store.as_ref(), &ctx.config, &key, bytes.clone()).await
+            {
                 // Keep the bytes for the retry.
                 self.files.insert(
                     encoded,
